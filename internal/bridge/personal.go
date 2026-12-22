@@ -37,15 +37,18 @@ type personal struct {
 	*Bridge
 	sessions map[string]*forum.Session
 	reread   map[string]time.Time
-	marks    map[string]string // forum index lines already followed up, lost on restart
-	tries    map[string]int    // failures of each attachment, guarded by mu
-	relinked map[string]int    // times the forum account behind a person changed, guarded by mu
+	freshed  map[string]time.Time       // last look at the recently active threads
+	marks    map[string]string          // forum index lines already followed up, lost on restart
+	tries    map[string]int             // failures of each attachment, guarded by mu
+	relinked map[string]int             // times the forum account behind a person changed, guarded by mu
+	puppets  map[string]*mautrix.Client // clients writing as people themselves, guarded by mu
 }
 
 // RunPersonal serves the appservice and mirrors each linked account into its own space.
 func (b *Bridge) RunPersonal(ctx context.Context) error {
-	p := &personal{Bridge: b, sessions: map[string]*forum.Session{}, reread: map[string]time.Time{}, marks: map[string]string{},
-		tries: map[string]int{}, relinked: map[string]int{}}
+	p := &personal{Bridge: b, sessions: map[string]*forum.Session{}, reread: map[string]time.Time{}, freshed: map[string]time.Time{}, marks: map[string]string{},
+		tries: map[string]int{}, relinked: map[string]int{},
+		puppets: map[string]*mautrix.Client{}}
 	kick := make(chan struct{}, 1)
 	b.keep = func(ctx context.Context, link store.Link, uid int64) error {
 		if err := p.adopt(ctx, link, uid); err != nil {
@@ -213,6 +216,15 @@ func (p *personal) syncForums(ctx context.Context, owner string) error {
 	if err = p.repair(ctx, owner); err != nil {
 		p.log.Warn("duplicates not cleaned, will retry", "error", err)
 	}
+	if err = p.locked(ctx, owner, func(s *forum.Session) error {
+		p.puppet(ctx, owner) // asked once, under the lock that guards the answer
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err = p.claimOwn(ctx, owner); err != nil {
+		p.log.Warn("own messages not taken over, will retry", "error", err)
+	}
 	// Posts already known are read again now and then, to notice edits and removals.
 	p.mu.Lock()
 	last := p.reread[owner]
@@ -224,6 +236,9 @@ func (p *personal) syncForums(ctx context.Context, owner string) error {
 		} else if err != nil {
 			p.log.Error("forum not read, will retry", "fid", f.ID, "error", err)
 		}
+	}
+	if err = p.refresh(ctx, owner, full); err != nil {
+		return err
 	}
 	if p.cfg.Sync.PrivateMessages {
 		if err = p.syncPMs(ctx, owner, space); errors.Is(err, forum.ErrLoggedOut) {
@@ -238,6 +253,55 @@ func (p *personal) syncForums(ctx context.Context, owner string) error {
 		p.mu.Unlock()
 	}
 	return nil
+}
+
+// refresh reads again the threads last written in. An edit or a removal moves no list of the
+// forum, so only reading the thread shows it.
+func (p *personal) refresh(ctx context.Context, owner string, full bool) error {
+	p.mu.Lock()
+	last := p.freshed[owner]
+	if full || time.Since(last) >= p.cfg.Sync.RecentInterval {
+		p.freshed[owner] = time.Now()
+	}
+	p.mu.Unlock()
+	if full || time.Since(last) < p.cfg.Sync.RecentInterval {
+		return nil // a full pass has just read them
+	}
+	threads, err := p.db.RecentThreads(ctx, owner, p.cfg.Sync.RecentThreads)
+	if err != nil {
+		return err
+	}
+	for _, recent := range threads {
+		err = p.locked(ctx, owner, func(s *forum.Session) error {
+			room, err := p.db.MyRoom(ctx, owner, fmt.Sprintf("forum:%d", recent.ForumID))
+			if err != nil || room == "" {
+				return err
+			}
+			mark, _, err := p.db.ThreadMark(ctx, owner, recent.ID)
+			if err != nil {
+				return err
+			}
+			thread := forum.WebThread{ID: recent.ID, Mark: mark}
+			return p.syncThread(ctx, s, owner, recent.ForumID, id.RoomID(room), thread, true)
+		})
+		if errors.Is(err, forum.ErrLoggedOut) || errors.Is(err, errRelinked) || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		} else if err != nil {
+			p.log.Warn("thread not read again", "tid", recent.ID, "error", err)
+		}
+	}
+	return nil
+}
+
+// claimOwn runs claim with the session of the account; claim locks thread by thread.
+func (p *personal) claimOwn(ctx context.Context, owner string) error {
+	p.mu.Lock()
+	session, err := p.session(ctx, owner)
+	p.mu.Unlock()
+	if err != nil || session == nil {
+		return err
+	}
+	return p.claim(ctx, session, owner)
 }
 
 // syncForum reads a forum when its line on the index moved, which spares most requests.
@@ -366,9 +430,20 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 	if err != nil || (seen && mark == t.Mark && !full) || (!seen && !p.cfg.Sync.InitialImport && p.reread[owner].IsZero()) {
 		return err
 	}
+	return p.carry(ctx, s, owner, fid, room, t, seen)
+}
+
+// carry publishes what a thread holds; one not seen yet brings its earlier pages.
+func (p *personal) carry(ctx context.Context, s *forum.Session, owner string, fid int64, room id.RoomID, t forum.WebThread, seen bool) error {
 	page, err := s.Thread(ctx, t.ID, 0)
 	if err != nil {
 		return err
+	}
+	// A removed post left alone on the last page empties it: what is before tells.
+	if len(page.Posts) == 0 && page.Number > 1 {
+		if page, err = s.Thread(ctx, t.ID, page.Number-1); err != nil {
+			return err
+		}
 	}
 	if len(page.Posts) == 0 {
 		return errors.New("no post found on the page: the theme may not be supported")
@@ -406,9 +481,16 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 		index := slices.IndexFunc(known, func(k store.MyPost) bool { return k.ID == post.ID })
 		switch {
 		case index < 0:
-			err = p.show(ctx, owner, fid, room, t, post, i == 0 && (page.Number == 1 || page.First))
-		case known[index].Hash != post.Hash && !known[index].FromMatrix:
+			err = p.show(ctx, owner, s.UserID(), fid, room, t, post, i == 0 && (page.Number == 1 || page.First))
+		case known[index].Hash == post.Hash:
+		case !known[index].FromMatrix:
 			err = p.amend(ctx, room, known[index], post)
+		case !known[index].Merged && p.puppet(ctx, owner) != nil:
+			// A message typed in Matrix follows the forum too. It is then held to the rules of
+			// what was written there: its text no longer is what was typed.
+			old := known[index]
+			old.FromMatrix, old.Own = false, true
+			err = p.amend(ctx, room, old, post)
 		}
 		if err != nil {
 			return fmt.Errorf("post %d: %w", post.ID, err)
@@ -543,10 +625,15 @@ func (p *personal) invite(ctx context.Context, room id.RoomID, user id.UserID) e
 	return err
 }
 
-func (p *personal) show(ctx context.Context, owner string, fid int64, room id.RoomID, t forum.WebThread, post forum.WebPost, first bool) error {
-	root, err := p.root(ctx, owner, t.ID)
+func (p *personal) show(ctx context.Context, owner string, self, fid int64, room id.RoomID, t forum.WebThread, post forum.WebPost, first bool) error {
+	known, err := p.db.MyThread(ctx, owner, t.ID)
 	if err != nil {
 		return err
+	}
+	// The thread hangs from its oldest post: one older than all that is there starts anew.
+	var root id.EventID
+	if len(known) > 0 && known[0].ID < post.ID {
+		root = id.EventID(known[0].EventID)
 	}
 	title := ""
 	if root == "" {
@@ -556,39 +643,85 @@ func (p *personal) show(ctx context.Context, owner string, fid int64, room id.Ro
 	if root != "" {
 		msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
 	}
-	intent, err := p.author(ctx, owner, post)
+	// A message cut to fit must not be editable: the edit would cut the forum post too.
+	whole := msg.Body == post.Text || msg.Body == title+"\n\n"+post.Text
+	if !whole {
+		self = 0
+	}
+	client, own, err := p.voice(ctx, owner, self, room, post)
 	if err != nil {
 		return err
-	}
-	if err = p.invite(ctx, room, intent.UserID); err != nil {
-		return fmt.Errorf("invite author: %w", err)
-	}
-	if err = intent.EnsureJoined(ctx, room); err != nil {
-		return fmt.Errorf("join room: %w", err)
 	}
 	gone, err := p.db.Value(ctx, generation(room, post.ID))
 	if err != nil {
 		return err
 	}
-	sent, err := intent.SendMessageEvent(ctx, room, event.EventMessage, msg,
+	var content any = msg
+	if own {
+		content = marked(msg)
+	}
+	sent, err := client.SendMessageEvent(ctx, room, event.EventMessage, content,
 		mautrix.ReqSendEvent{TransactionID: fmt.Sprintf("my_%s_%d_%s_%t_%s", room, post.ID, post.Hash, first, gone)})
 	if err != nil {
 		return p.skipTooLarge(fmt.Errorf("send: %w", err), post.ID)
 	}
+	if own {
+		if err = p.db.SavePart(ctx, owner, sent.EventID.String(), post.ID, post.Text); err != nil {
+			return err
+		}
+	}
 	return p.db.SaveMyPost(ctx, store.MyPost{Owner: owner, ID: post.ID, ThreadID: t.ID, ForumID: fid,
-		EventID: sent.EventID.String(), Hash: post.Hash})
+		EventID: sent.EventID.String(), Hash: post.Hash, Own: own})
 }
 
 func (p *personal) amend(ctx context.Context, room id.RoomID, old store.MyPost, post forum.WebPost) error {
-	intent, err := p.author(ctx, old.Owner, post)
-	if err != nil {
-		return err
+	// The opening message of a thread keeps its title line.
+	title := ""
+	if old.Own {
+		known, err := p.db.MyThread(ctx, old.Owner, old.ThreadID)
+		if err != nil {
+			return err
+		}
+		if len(known) > 0 && known[0].ID == old.ID {
+			first, _, err := p.message(ctx, room, id.EventID(old.EventID))
+			if err != nil {
+				return err
+			}
+			if first != nil {
+				if line, _, more := strings.Cut(first.Body, "\n"); more {
+					title = strings.TrimSpace(strings.TrimPrefix(line, topicPrefix))
+				}
+			}
+		}
 	}
-	msg := webContent(post, "")
+	msg := webContent(post, title)
 	msg.SetEdit(id.EventID(old.EventID))
-	sent, err := intent.SendMessageEvent(ctx, room, event.EventMessage, msg)
+	var client *mautrix.Client
+	var content any = msg
+	if old.Own {
+		client, content = p.puppet(ctx, old.Owner), marked(msg)
+	} else {
+		intent, err := p.author(ctx, old.Owner, post)
+		if err != nil {
+			return err
+		}
+		client = intent.Client
+	}
+	if client == nil { // nobody else can edit a message of theirs: tried again next time
+		return nil
+	}
+	sent, err := client.SendMessageEvent(ctx, room, event.EventMessage, content)
 	if err != nil {
 		return p.skipTooLarge(fmt.Errorf("send edit: %w", err), post.ID)
+	}
+	if old.Own {
+		shown := post.Text
+		if msg.NewContent == nil || (msg.NewContent.Body != post.Text && msg.NewContent.Body != title+"\n\n"+post.Text) {
+			shown = "" // cut to fit: editing it would cut the post too
+		}
+		if err = p.db.SavePart(ctx, old.Owner, old.EventID, old.ID, shown); err != nil {
+			return err
+		}
 	}
 	old.Hash, old.Edits = post.Hash, strings.TrimSpace(old.Edits+" "+sent.EventID.String())
 	return p.db.SaveMyPost(ctx, old)
@@ -609,6 +742,9 @@ func (p *personal) receive(ctx context.Context, evt *event.Event) {
 			return
 		}
 	} else {
+		if _, echo := evt.Content.Raw[bridged]; echo {
+			return
+		}
 		job.Message = evt.Content.AsMessage()
 		withoutNUL(job.Message)
 		withoutNUL(job.Message.NewContent)
@@ -801,12 +937,18 @@ func (p *personal) write(ctx context.Context, s *forum.Session, q queued, fid in
 			if err = p.sentFiles(ctx, owner, a, nil); err != nil {
 				return err
 			}
+			if err = p.db.SavePart(ctx, owner, q.ID.String(), a.ID, body); err != nil {
+				return err
+			}
 			return p.db.SaveMyPost(ctx, store.MyPost{Owner: owner, ID: a.ID, ThreadID: post.ThreadID,
 				ForumID: fid, EventID: q.ID.String(), Hash: a.Hash, FromMatrix: true})
 		}
 		// MyBB appended it to the previous post: remember the new text so it is not echoed.
 		if was, seen := old[a.ID]; seen && (was.Hash != a.Hash || len(a.Files) > len(was.Files)) {
 			if err = p.sentFiles(ctx, owner, a, was.Files); err != nil {
+				return err
+			}
+			if err = p.db.SavePart(ctx, owner, q.ID.String(), a.ID, body); err != nil {
 				return err
 			}
 			known, err := p.db.MyThread(ctx, owner, post.ThreadID)
@@ -877,27 +1019,13 @@ func (p *personal) open(ctx context.Context, s *forum.Session, q queued, fid int
 		if err = p.sentFiles(ctx, q.Sender.String(), page.Posts[0], nil); err != nil {
 			return err
 		}
+		if err = p.db.SavePart(ctx, q.Sender.String(), q.ID.String(), page.Posts[0].ID, message); err != nil {
+			return err
+		}
 		return p.db.SaveMyPost(ctx, store.MyPost{Owner: q.Sender.String(), ID: page.Posts[0].ID, ThreadID: t.ID,
 			ForumID: fid, EventID: q.ID.String(), Hash: page.Posts[0].Hash, FromMatrix: true})
 	}
 	return outcome(said)
-}
-
-// mine finds the post an event of this room created.
-func (p *personal) mine(ctx context.Context, q queued, target id.EventID) (*store.MyPost, error) {
-	post, err := p.db.MyPostByEvent(ctx, q.Sender.String(), target.String())
-	if err != nil || post == nil || !post.FromMatrix {
-		return nil, err
-	}
-	key, err := p.db.MyRoomKey(ctx, q.Sender.String(), q.Room.String())
-	if err != nil || key != fmt.Sprintf("forum:%d", post.ForumID) {
-		return nil, err
-	}
-	if post.Merged {
-		p.notice(ctx, q.Room, "", p.tr.T("merged"))
-		return nil, nil
-	}
-	return post, nil
 }
 
 // onPage reads the page holding a post, wherever it is in the thread.
@@ -915,9 +1043,15 @@ func onPage(ctx context.Context, s *forum.Session, pid int64) (*forum.WebPage, *
 }
 
 func (p *personal) change(ctx context.Context, s *forum.Session, q queued) error {
-	post, err := p.mine(ctx, q, q.Message.RelatesTo.GetReplaceID())
+	target := q.Message.RelatesTo.GetReplaceID()
+	post, said, err := p.mine(ctx, q, target)
 	if err != nil || post == nil || q.Message.NewContent == nil {
 		return err
+	}
+	// A text cut to fit must not replace a longer one.
+	if len([]rune(q.Message.NewContent.Body)) > maxMessage {
+		p.notice(ctx, q.Room, q.ID, p.tr.T("on_forum"))
+		return nil
 	}
 	body, ok := text(q.Message.NewContent)
 	if !ok {
@@ -928,8 +1062,16 @@ func (p *personal) change(ctx context.Context, s *forum.Session, q queued) error
 		return cmp.Or(err, errUnsure)
 	}
 	// The first line of an opening message was its subject, not part of the text.
-	if page.Number == 1 && page.Posts[0].ID == post.ID {
-		if _, message, ok := topic(body); ok {
+	if page.Number == 1 && page.Posts[0].ID == post.ID && post.EventID == target.String() {
+		subject, message, ok := topic(body)
+		if ok && post.Own { // only a first line still reading as the title is one
+			old, _, err := p.message(ctx, q.Room, target)
+			if err != nil {
+				return err
+			}
+			ok = old != nil && strings.HasPrefix(old.Body, subject+"\n")
+		}
+		if ok {
 			body = message
 		}
 	}
@@ -937,6 +1079,21 @@ func (p *personal) change(ctx context.Context, s *forum.Session, q queued) error
 		p.notice(ctx, q.Room, q.ID, p.tr.T("unknown_command"))
 		return nil
 	}
+	form, err := s.FormMessage(ctx, post.ID)
+	if err != nil {
+		return err
+	}
+	if !whole(post, form, said, before.Hash == post.Hash, false) {
+		return p.rewrite(ctx, s, q, post, target, form, said, body)
+	}
+	if err = p.edit(ctx, s, q, post, body); err != nil {
+		return err
+	}
+	return p.db.SavePart(ctx, q.Sender.String(), target.String(), post.ID, body)
+}
+
+// edit replaces the text of a post on the forum and notes what became of it.
+func (p *personal) edit(ctx context.Context, s *forum.Session, q queued, post *store.MyPost, body string) error {
 	// The subject goes back exactly as the forum has it.
 	subject, err := s.FormSubject(ctx, fmt.Sprintf("editpost.php?pid=%d", post.ID))
 	if err != nil {
@@ -958,27 +1115,44 @@ func (p *personal) change(ctx context.Context, s *forum.Session, q queued) error
 }
 
 func (p *personal) remove(ctx context.Context, s *forum.Session, q queued) error {
-	post, err := p.mine(ctx, q, q.Redacts)
+	post, said, err := p.mine(ctx, q, q.Redacts)
 	if err != nil || post == nil {
 		return err
 	}
+	_, seen, err := onPage(ctx, s, post.ID)
+	if err != nil || seen == nil {
+		return cmp.Or(err, errUnsure)
+	}
+	form, err := s.FormMessage(ctx, post.ID)
+	if err != nil {
+		return err
+	}
+	if !whole(post, form, said, seen.Hash == post.Hash, true) {
+		return p.rewrite(ctx, s, q, post, q.Redacts, form, said, "")
+	}
+	_, err = p.erase(ctx, s, q, post)
+	return err
+}
+
+// erase deletes a post on the forum, then what showed it. It says whether it is gone.
+func (p *personal) erase(ctx context.Context, s *forum.Session, q queued, post *store.MyPost) (bool, error) {
 	page, seen, err := onPage(ctx, s, post.ID)
 	if err != nil || seen == nil { // nothing can be concluded about a post we cannot see
-		return cmp.Or(err, errUnsure)
+		return false, cmp.Or(err, errUnsure)
 	}
 	// Deleting an opening post would take everyone's replies with it.
 	if page.Number == 1 && page.Posts[0].ID == post.ID && len(page.Posts) > 1 {
 		p.notice(ctx, q.Room, "", p.tr.T("keep_first"))
-		return nil
+		return false, nil
 	}
 	said, err := s.Delete(ctx, post.ID)
 	if err != nil {
-		return unsure(err)
+		return false, unsure(err)
 	}
 	if _, still, err := onPage(ctx, s, post.ID); err != nil {
-		return unsure(err)
+		return false, unsure(err)
 	} else if still != nil {
-		return outcome(said)
+		return false, outcome(said)
 	}
-	return p.discard(ctx, q.Room, *post, q.Redacts)
+	return true, p.discard(ctx, q.Room, *post, q.Redacts)
 }

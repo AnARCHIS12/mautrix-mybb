@@ -26,6 +26,9 @@ matrix:
   allowed_servers: []
   # Accounts invited to the root Space when it is created.
   invite: []
+  # Personal mode: as_token of the registration written by -generate-double-puppet, so that
+  # what a person wrote on the forum appears as theirs. Leave empty to use ghosts only.
+  double_puppet_token: ""
 
 database_url: "postgres://bridge:${BRIDGE_DB_PASSWORD}@bridge-db:5432/bridge"
 # At least 32 random characters. It encrypts the linked forum sessions.
@@ -37,5 +40,7 @@ sync:
   initial_import: true
   # Personal mode (defaults there: interval 1m, full_interval 6h).
   history_pages: 5        # earlier pages brought along with a topic met for the first time
+  recent_threads: 20      # personal mode: threads read again often, to see edits and removals
+  recent_interval: 5m
   forum_pages: 0          # topic list pages walked once to import older topics, 0 for all
   private_messages: true  # copy private messages into a room of their own

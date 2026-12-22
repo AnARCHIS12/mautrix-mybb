@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6
+
+- Personal mode: optional double puppeting, so that what you wrote on the forum appears under your Matrix account and can be edited or deleted with your client's buttons.
+- Personal mode: messages the forum joined in one post can be edited or deleted one by one.
+- Personal mode: edits and removals made on the forum reach Matrix within minutes for recently active topics.
+- Personal mode: an edit with the client's button no longer overwrites text added on the forum since.
+- Personal mode: line breaks of forum posts are no longer doubled.
+- Personal mode: removing the only post of a topic's last page now reaches Matrix.
+
 ## 0.5.5
 
 - Personal mode: a post is no longer shown twice when earlier pages repeat it; copies already published are removed.

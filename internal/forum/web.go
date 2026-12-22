@@ -191,6 +191,24 @@ func (s *Session) FormSubject(ctx context.Context, path string) (string, error) 
 	return "", &Refusal{}
 }
 
+// FormMessage is the text of a post as its edit form holds it, markup included.
+func (s *Session) FormMessage(ctx context.Context, pid int64) (string, error) {
+	doc, err := s.Page(ctx, fmt.Sprintf("editpost.php?pid=%d", pid))
+	if err != nil {
+		return "", err
+	}
+	for n := range doc.Descendants() {
+		if n.DataAtom == atom.Textarea && attr(n, "name") == "message" {
+			var text strings.Builder
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				text.WriteString(c.Data)
+			}
+			return text.String(), nil
+		}
+	}
+	return "", &Refusal{}
+}
+
 func parseThread(doc *html.Node) *WebPage {
 	out := &WebPage{Number: 1, Poll: parsePoll(doc)}
 	for n := range doc.Descendants() {
@@ -294,6 +312,11 @@ func clean(body *html.Node) (markup, plain string) {
 		}
 		if n.Type == html.TextNode {
 			h.WriteString(html.EscapeString(n.Data))
+			// MyBB writes a newline after each <br />, which already made one in the text.
+			if p := n.PrevSibling; p != nil && p.DataAtom == atom.Br {
+				t.WriteString(strings.TrimPrefix(n.Data, "\n"))
+				return
+			}
 			t.WriteString(n.Data)
 			return
 		}

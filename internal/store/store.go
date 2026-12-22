@@ -45,7 +45,10 @@ CREATE TABLE IF NOT EXISTS my_files (
 	owner text NOT NULL, aid bigint NOT NULL, pid bigint NOT NULL, event_id text NOT NULL, PRIMARY KEY (owner, aid));
 CREATE TABLE IF NOT EXISTS my_pms (
 	owner text NOT NULL, pmid bigint NOT NULL, event_id text NOT NULL, sender text NOT NULL, subject text NOT NULL,
-	PRIMARY KEY (owner, pmid));`
+	PRIMARY KEY (owner, pmid));
+ALTER TABLE my_posts ADD COLUMN IF NOT EXISTS own boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS my_parts (
+	owner text NOT NULL, event_id text NOT NULL, pid bigint NOT NULL, body text NOT NULL, PRIMARY KEY (owner, event_id));`
 
 // Post origins.
 const (

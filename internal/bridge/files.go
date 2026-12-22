@@ -42,7 +42,7 @@ func (p *personal) showFiles(ctx context.Context, s *forum.Session, owner string
 		}
 		var sent id.EventID
 		if err == nil {
-			sent, err = p.sendFile(ctx, owner, room, tid, post, aid, file)
+			sent, err = p.sendFile(ctx, owner, s.UserID(), room, tid, post, aid, file)
 		}
 		if err != nil && !errors.Is(err, mautrix.MTooLarge) {
 			key := fmt.Sprintf("%s|%d", owner, aid)
@@ -59,12 +59,12 @@ func (p *personal) showFiles(ctx context.Context, s *forum.Session, owner string
 	return failed
 }
 
-func (p *personal) sendFile(ctx context.Context, owner string, room id.RoomID, tid int64, post forum.WebPost, aid int64, file forum.Upload) (id.EventID, error) {
-	intent, err := p.author(ctx, owner, post)
+func (p *personal) sendFile(ctx context.Context, owner string, self int64, room id.RoomID, tid int64, post forum.WebPost, aid int64, file forum.Upload) (id.EventID, error) {
+	client, own, err := p.voice(ctx, owner, self, room, post)
 	if err != nil {
 		return "", err
 	}
-	uploaded, err := intent.UploadMedia(ctx, mautrix.ReqUploadMedia{ContentBytes: file.Data, ContentType: file.Type, FileName: file.Name})
+	uploaded, err := client.UploadMedia(ctx, mautrix.ReqUploadMedia{ContentBytes: file.Data, ContentType: file.Type, FileName: file.Name})
 	if err != nil {
 		return "", fmt.Errorf("upload: %w", err)
 	}
@@ -86,8 +86,16 @@ func (p *personal) sendFile(ctx context.Context, owner string, room id.RoomID, t
 	if root != "" {
 		msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
 	}
-	sent, err := intent.SendMessageEvent(ctx, room, event.EventMessage, msg,
-		mautrix.ReqSendEvent{TransactionID: fmt.Sprintf("myfile_%s_%d", room, aid)})
+	gone, err := p.db.Value(ctx, generation(room, post.ID))
+	if err != nil {
+		return "", err
+	}
+	var content any = msg
+	if own {
+		content = marked(msg)
+	}
+	sent, err := client.SendMessageEvent(ctx, room, event.EventMessage, content,
+		mautrix.ReqSendEvent{TransactionID: fmt.Sprintf("myfile_%s_%d_%s", room, aid, gone)})
 	if err != nil {
 		return "", fmt.Errorf("send: %w", err)
 	}
@@ -168,7 +176,16 @@ func (p *personal) discard(ctx context.Context, room id.RoomID, post store.MyPos
 	if err != nil {
 		return err
 	}
-	for _, target := range append(append(files, strings.Fields(post.Edits)...), post.EventID) {
+	parts, err := p.db.PartEvents(ctx, post.Owner, post.ID)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, target := range append(append(append(files, strings.Fields(post.Edits)...), parts...), post.EventID) {
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
 		if target == gone.String() {
 			continue
 		}
@@ -182,6 +199,9 @@ func (p *personal) discard(ctx context.Context, room id.RoomID, post store.MyPos
 		return err
 	}
 	if err = p.db.DeleteFiles(ctx, post.Owner, post.ID); err != nil {
+		return err
+	}
+	if err = p.db.DropParts(ctx, post.Owner, post.ID); err != nil {
 		return err
 	}
 	return p.db.DeleteMyPost(ctx, post.Owner, post.ID)

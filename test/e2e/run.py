@@ -346,11 +346,21 @@ def personal_scenario():
     step("sujets anciens des pages suivantes importés")
 
     thread = {"rel_type": "m.thread", "event_id": first["event_id"]}
+    take_over(dina, alice, room, first, tid, thread)
     own = dina.send(room, "Dina depuis Matrix", **{"m.relates_to": thread})
     wait("the reply", lambda: sql("SELECT username FROM mybb_posts WHERE message='Dina depuis Matrix'") == "Alice")
     time.sleep(10)
     assert sum("Dina depuis Matrix" in e.get("content", {}).get("body", "") for e in dina.messages(room)) == 1
     step("réponse publiée sous son propre compte, sans écho")
+
+    mine = sql("SELECT pid FROM mybb_posts WHERE message='Dina depuis Matrix'")
+    alice.submit(f"editpost.php?pid={mine}", {"action": "do_editpost", "pid": mine, "subject": "RE",
+                                              "message": "Corrigé sur le forum"})
+    dina.find(room, "Corrigé sur le forum", sender=dina.id)
+    alice.submit(f"editpost.php?pid={mine}", {"action": "do_editpost", "pid": mine, "subject": "RE",
+                                              "message": "Dina depuis Matrix"})
+    wait("back", lambda: any(e["content"].get("body") == "* Dina depuis Matrix" for e in dina.messages(room)))
+    step("message envoyé depuis Matrix puis corrigé sur le forum : reporté")
 
     admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid,
                                              "subject": "RE", "message": "Réponse du forum"})
@@ -395,10 +405,30 @@ def personal_scenario():
     dina.send(room, "Second de deux", **{"m.relates_to": thread})
     wait("merge", lambda: sql("SELECT COUNT(*) FROM mybb_posts WHERE message LIKE '%Second de deux%'") == "1")
     time.sleep(5)
+    second = dina.find(room, "Second de deux", sender=dina.id)["event_id"]
+    dina.send(room, "* Second modifié", **{
+        "m.new_content": {"msgtype": "m.text", "body": "Second modifié"},
+        "m.relates_to": {"rel_type": "m.replace", "event_id": second}})
+    wait("the edit of one part", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message LIKE 'Premier de deux%Second modifié'") == "1")
+    step("message réuni par MyBB : une partie modifiée, l'autre intacte")
+    time.sleep(3)
+    dina.send(room, "* Second retouché", **{
+        "m.new_content": {"msgtype": "m.text", "body": "Second retouché"},
+        "m.relates_to": {"rel_type": "m.replace", "event_id": second}})
+    wait("a second edit of that part", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message LIKE 'Premier de deux%Second retouché'") == "1")
+    dina.send(room, "* Second modifié", **{
+        "m.new_content": {"msgtype": "m.text", "body": "Second modifié"},
+        "m.relates_to": {"rel_type": "m.replace", "event_id": second}})
+    wait("a third edit", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message LIKE 'Premier de deux%Second modifié'") == "1")
+    step("modifications successives d'une partie")
+    time.sleep(3)
     dina.redact(room, first_of_two)
-    dina.find(room, "en réunit plusieurs", sender=bot)
-    assert sql("SELECT visible FROM mybb_posts WHERE message LIKE '%Second de deux%'") == "1"
-    step("messages fusionnés par MyBB : la suppression n'emporte pas le second")
+    wait("the removal of one part", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Second modifié' AND visible=1") == "1")
+    step("message réuni par MyBB : une partie supprimée, l'autre intacte")
 
     extras(dina, bot, room, first, admin, alice, tid)
 
@@ -504,8 +534,74 @@ def extras(dina, bot, room, first, admin, alice, tid):
     step("commande mal placée : jamais publiée")
 
 
-def switch_to_personal():
+def take_over(dina, alice, room, first, tid, thread):
+    """Double puppeting: what the account wrote on the forum becomes the person's own."""
+    alice.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Avant la double publication"})
+    ghost = dina.find(room, "Avant la double publication")
+    assert ghost["sender"] != dina.id
+    compose("run", "--rm", "--no-deps", "bridge", "-config", "/data/config.yaml",
+            "-generate-double-puppet", dina.id, capture_output=True)
+    registration = (RUN / "appservices" / "double-puppet.yaml").read_text()
+    token = re.search(r"^as_token: (\S+)", registration, re.M).group(1)
     config = (RUN / "config.yaml").read_text()
+    (RUN / "config.yaml").write_text(config.replace("matrix:\n", f"matrix:\n  double_puppet_token: \"{token}\"\n"))
+    compose("restart", "tuwunel", capture_output=True)
+    wait("the homeserver", lambda: urllib.request.urlopen(f"{MATRIX}/_matrix/client/versions", timeout=5).read())
+    compose("restart", "bridge", capture_output=True)
+    taken = dina.find(room, "Avant la double publication", sender=dina.id)
+    assert taken["content"]["m.relates_to"]["event_id"] == first["event_id"]
+    step("anciens messages du compte republiés sous le compte Matrix")
+
+    # Someone else answers in between, or MyBB would join the two messages in one.
+    admin = Browser()
+    admin.login("admin")
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Entre les deux"})
+    alice.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Depuis le forum par moi"})
+    written = dina.find(room, "Depuis le forum par moi", sender=dina.id)["event_id"]
+    time.sleep(6)
+    assert sql("SELECT COUNT(*) FROM mybb_posts WHERE message LIKE '%Depuis le forum par moi%'") == "1"
+    step("message écrit sur le forum affiché sous son compte, sans écho")
+
+    dina.send(room, "* Retouché", **{"m.new_content": {"msgtype": "m.text", "body": "Retouché depuis Matrix"},
+                                     "m.relates_to": {"rel_type": "m.replace", "event_id": written}})
+    wait("the native edit", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Retouché depuis Matrix'") == "1")
+    dina.redact(room, written)
+    wait("the native removal", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Retouché depuis Matrix' AND visible=1") == "0")
+    step("modification et suppression natives d'un message écrit sur le forum")
+
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Encore entre les deux"})
+    alice.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Texte [b]en gras[/b]"})
+    styled = dina.find(room, "en gras", sender=dina.id)["event_id"]
+    dina.send(room, "* aplati", **{"m.new_content": {"msgtype": "m.text", "body": "aplati"},
+                                   "m.relates_to": {"rel_type": "m.replace", "event_id": styled}})
+    dina.find(room, "serait perdu", sender="@_mybb_bot:matrix.test")
+    assert sql("SELECT COUNT(*) FROM mybb_posts WHERE message='Texte [b]en gras[/b]'") == "1"
+    step("message mis en forme sur le forum : jamais aplati")
+
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Toujours entre les deux"})
+    alice.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Ligne une\nLigne deux"})
+    lines = dina.find(room, "Ligne deux", sender=dina.id)["event_id"]
+    dina.send(room, "* lignes", **{"m.new_content": {"msgtype": "m.text", "body": "Ligne une\nLigne trois"},
+                                   "m.relates_to": {"rel_type": "m.replace", "event_id": lines}})
+    wait("a multi-line edit", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message LIKE 'Ligne une%Ligne trois'") == "1")
+    step("message de plusieurs lignes modifié depuis Matrix")
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Et moi pour finir"})
+    dina.find(room, "Et moi pour finir")
+
+
+def switch_to_personal():
+    config = (RUN / "config.yaml").read_text().replace("full_interval: 4s", "full_interval: 1h\n  recent_interval: 4s")
     (RUN / "config.yaml").write_text("mode: personal\n" + config.replace("@bridge-db:5432/bridge", "@bridge-db:5432/personal"))
     compose("exec", "-T", "bridge-db", "createdb", "-U", "bridge", "personal", capture_output=True)
     compose("restart", "bridge", capture_output=True)

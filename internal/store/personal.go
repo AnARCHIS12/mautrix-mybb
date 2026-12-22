@@ -17,9 +17,11 @@ type MyPost struct {
 	Edits                 string
 	// Merged posts hold several messages: changing one from Matrix would destroy the others.
 	Merged bool
+	// Own posts were written on the forum and are shown under the person's own Matrix account.
+	Own bool
 }
 
-const myColumns = `owner, pid, tid, fid, event_id, hash, from_matrix, edits, merged`
+const myColumns = `owner, pid, tid, fid, event_id, hash, from_matrix, edits, merged, own`
 
 func (s *Store) MyRoom(ctx context.Context, owner, key string) (room string, err error) {
 	_, err = s.one(ctx, `SELECT room_id FROM my_rooms WHERE owner=$1 AND key=$2`, []any{owner, key}, &room)
@@ -37,9 +39,9 @@ func (s *Store) SaveMyRoom(ctx context.Context, owner, key, room string) error {
 }
 
 func (s *Store) SaveMyPost(ctx context.Context, p MyPost) error {
-	return s.exec(ctx, `INSERT INTO my_posts (`+myColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		ON CONFLICT (owner, pid) DO UPDATE SET tid=$3, fid=$4, event_id=$5, hash=$6, from_matrix=$7, edits=$8, merged=$9`,
-		p.Owner, p.ID, p.ThreadID, p.ForumID, p.EventID, p.Hash, p.FromMatrix, p.Edits, p.Merged)
+	return s.exec(ctx, `INSERT INTO my_posts (`+myColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		ON CONFLICT (owner, pid) DO UPDATE SET tid=$3, fid=$4, event_id=$5, hash=$6, from_matrix=$7, edits=$8, merged=$9, own=$10`,
+		p.Owner, p.ID, p.ThreadID, p.ForumID, p.EventID, p.Hash, p.FromMatrix, p.Edits, p.Merged, p.Own)
 }
 
 func (s *Store) myPosts(ctx context.Context, where string, args ...any) ([]MyPost, error) {
@@ -83,6 +85,7 @@ func (s *Store) Forget(ctx context.Context, owner string) error {
 		`DELETE FROM queue WHERE room IN (SELECT room_id FROM my_rooms WHERE owner=$1)`,
 		`DELETE FROM my_posts WHERE owner=$1`,
 		`DELETE FROM my_files WHERE owner=$1`,
+		`DELETE FROM my_parts WHERE owner=$1`,
 		`DELETE FROM my_pms WHERE owner=$1`,
 		`DELETE FROM my_threads WHERE owner=$1`,
 		`DELETE FROM my_rooms WHERE owner=$1`,
@@ -178,4 +181,61 @@ func (s *Store) DropFailedFiles(ctx context.Context, owner string, pid int64) er
 
 func (s *Store) DropThreadMark(ctx context.Context, owner string, tid int64) error {
 	return s.exec(ctx, `DELETE FROM my_threads WHERE owner=$1 AND tid=$2`, owner, tid)
+}
+
+// MyPost is one post of this person's rooms, or nil.
+func (s *Store) MyPost(ctx context.Context, owner string, pid int64) (*MyPost, error) {
+	list, err := s.myPosts(ctx, `owner=$1 AND pid=$2`, owner, pid)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// SavePart notes the text one Matrix message put in a post, to find it again once the forum
+// has joined several messages in one.
+func (s *Store) SavePart(ctx context.Context, owner, event string, pid int64, body string) error {
+	return s.exec(ctx, `INSERT INTO my_parts VALUES ($1,$2,$3,$4)
+		ON CONFLICT (owner, event_id) DO UPDATE SET pid=$3, body=$4`, owner, event, pid, body)
+}
+
+// Part gives the post and text of a Matrix message; the post is zero when there is none.
+func (s *Store) Part(ctx context.Context, owner, event string) (pid int64, body string, err error) {
+	_, err = s.one(ctx, `SELECT pid, body FROM my_parts WHERE owner=$1 AND event_id=$2`, []any{owner, event}, &pid, &body)
+	return
+}
+
+// DropPart forgets one message of a post and returns another one of it, if any.
+func (s *Store) DropPart(ctx context.Context, owner, event string, pid int64) (other string, err error) {
+	if err = s.exec(ctx, `DELETE FROM my_parts WHERE owner=$1 AND event_id=$2`, owner, event); err != nil {
+		return "", err
+	}
+	_, err = s.one(ctx, `SELECT event_id FROM my_parts WHERE owner=$1 AND pid=$2 LIMIT 1`, []any{owner, pid}, &other)
+	return
+}
+
+func (s *Store) DropParts(ctx context.Context, owner string, pid int64) error {
+	return s.exec(ctx, `DELETE FROM my_parts WHERE owner=$1 AND pid=$2`, owner, pid)
+}
+
+// ThreadRef names a thread and the forum it is in.
+type ThreadRef struct{ ID, ForumID int64 }
+
+// RecentThreads lists the threads holding the newest posts this person's rooms show.
+func (s *Store) RecentThreads(ctx context.Context, owner string, limit int) ([]ThreadRef, error) {
+	rows, err := s.db.Query(ctx, `SELECT tid, max(fid) FROM my_posts WHERE owner=$1
+		GROUP BY tid ORDER BY max(pid) DESC LIMIT $2`, owner, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ThreadRef])
+}
+
+// PartEvents lists the Matrix messages that make up a post.
+func (s *Store) PartEvents(ctx context.Context, owner string, pid int64) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT event_id FROM my_parts WHERE owner=$1 AND pid=$2`, owner, pid)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
