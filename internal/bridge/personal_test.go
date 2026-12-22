@@ -45,3 +45,26 @@ func TestBang(t *testing.T) {
 		}
 	}
 }
+
+func TestUnique(t *testing.T) {
+	got := unique([]forum.WebPost{{ID: 3}, {ID: 1}, {ID: 3}, {ID: 1}, {ID: 2}})
+	if len(got) != 3 || got[0].ID != 1 || got[2].ID != 3 {
+		t.Errorf("unique = %+v", got)
+	}
+}
+
+func TestCopyOf(t *testing.T) {
+	for _, c := range []struct {
+		original, copied string
+		want             bool
+	}{
+		{"Titre\n\nLe texte", "Le texte", true},
+		{"Titre\n\nLe texte", "Une réponse", false},
+		{"Titre\n\nLe texte", "", false},
+		{"Sans titre", "Sans titre", false},
+	} {
+		if got := copyOf(c.original, c.copied); got != c.want {
+			t.Errorf("copyOf(%q, %q) = %t", c.original, c.copied, got)
+		}
+	}
+}

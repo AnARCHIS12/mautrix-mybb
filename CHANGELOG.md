@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- Personal mode: a post is no longer shown twice when earlier pages repeat it; copies already published are removed.
+
 ## 0.5.4
 
 - Personal mode: after a restart, posts of an author already in a room are no longer lost on Tuwunel.

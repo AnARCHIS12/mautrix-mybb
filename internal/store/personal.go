@@ -161,3 +161,21 @@ func (s *Store) PostByFile(ctx context.Context, owner, event string) (*MyPost, e
 	}
 	return &list[0], nil
 }
+
+// MyThreads lists the threads of which this person's rooms hold a post.
+func (s *Store) MyThreads(ctx context.Context, owner string) ([]int64, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT tid FROM my_posts WHERE owner=$1 ORDER BY tid`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// DropFailedFiles forgets the attachments of a post that never reached the room.
+func (s *Store) DropFailedFiles(ctx context.Context, owner string, pid int64) error {
+	return s.exec(ctx, `DELETE FROM my_files WHERE owner=$1 AND pid=$2 AND event_id=''`, owner, pid)
+}
+
+func (s *Store) DropThreadMark(ctx context.Context, owner string, tid int64) error {
+	return s.exec(ctx, `DELETE FROM my_threads WHERE owner=$1 AND tid=$2`, owner, tid)
+}

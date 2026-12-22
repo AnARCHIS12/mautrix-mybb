@@ -210,6 +210,9 @@ func (p *personal) syncForums(ctx context.Context, owner string) error {
 	if err != nil {
 		return err
 	}
+	if err = p.repair(ctx, owner); err != nil {
+		p.log.Warn("duplicates not cleaned, will retry", "error", err)
+	}
 	// Posts already known are read again now and then, to notice edits and removals.
 	p.mu.Lock()
 	last := p.reread[owner]
@@ -385,7 +388,8 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 			earlier = append(earlier, older.Posts...)
 			page.First = page.First || n == 1
 		}
-		page.Posts = append(earlier, page.Posts...)
+		// Some pages repeat posts: showing one twice would make the copy hide the original.
+		page.Posts = unique(append(earlier, page.Posts...))
 	}
 	// Many new replies can push some onto the previous page.
 	if page.Number > 1 && len(known) > 0 && page.Posts[0].ID > known[len(known)-1].ID {
@@ -393,7 +397,7 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 		if err != nil {
 			return err
 		}
-		page.Posts = append(previous.Posts, page.Posts...)
+		page.Posts = unique(append(previous.Posts, page.Posts...))
 	}
 	if err = p.drop(ctx, room, known, page.Posts); err != nil {
 		return err
@@ -422,6 +426,11 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 		return failed
 	}
 	return p.db.SaveThreadMark(ctx, owner, t.ID, t.Mark)
+}
+
+func unique(posts []forum.WebPost) []forum.WebPost {
+	slices.SortStableFunc(posts, func(a, b forum.WebPost) int { return cmp.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(posts, func(a, b forum.WebPost) bool { return a.ID == b.ID })
 }
 
 // drop redacts posts that are no longer on the part of the thread just read.
