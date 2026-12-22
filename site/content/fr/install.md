@@ -46,7 +46,9 @@ Chaque réglage est expliqué dans `config.example.yaml`.
 | `matrix.homeserver`, `matrix.domain` | https://matrix.example.org |
 | `database_url` | PostgreSQL |
 | `secret_key` | 32+ |
-| `sync.interval`, `sync.full_interval` | `10s`, `5m` |
+| `sync.interval`, `sync.full_interval` | `10s`, `5m` (`personal`: `1m`, `6h`) |
+| `sync.history_pages`, `sync.forum_pages` | `5`, `1` |
+| `sync.private_messages` | `true` |
 
 ## Mettre à jour
 ```bash

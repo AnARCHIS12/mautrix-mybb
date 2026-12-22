@@ -92,33 +92,52 @@ func (s *Session) UserID() int64 {
 }
 
 func (s *Session) do(ctx context.Context, method, path string, form url.Values) (string, error) {
+	if form == nil {
+		return s.read(ctx, method, path, "", nil)
+	}
+	return s.read(ctx, method, path, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+}
+
+// roundTrip sends one request, keeping the pace set for the session.
+// Files take longer than pages.
+const fileTimeout = 5 * time.Minute
+
+func (s *Session) roundTrip(ctx context.Context, method, path, kind string, body io.Reader) (*http.Response, error) {
 	target, err := s.base.Parse(path)
 	if err != nil {
-		return "", err
-	}
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", userAgent)
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
 	}
 	if wait := time.Until(s.last.Add(s.Pace)); s.Pace > 0 && wait > 0 {
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(wait):
 		}
 	}
 	s.last = time.Now()
-	res, err := s.client.Do(req)
+	client := *s.client
+	if strings.HasPrefix(path, "attachment.php") || strings.HasPrefix(kind, "multipart/") {
+		client.Timeout = fileTimeout
+	}
+	res, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("forum request: %w", err)
+		return nil, fmt.Errorf("forum request: %w", err)
+	}
+	return res, nil
+}
+
+func (s *Session) read(ctx context.Context, method, path, kind string, body io.Reader) (string, error) {
+	res, err := s.roundTrip(ctx, method, path, kind, body)
+	if err != nil {
+		return "", err
 	}
 	defer res.Body.Close()
 	page, err := io.ReadAll(io.LimitReader(res.Body, maxPageSize))
@@ -160,7 +179,7 @@ func (s *Session) Login(ctx context.Context, username, password string) error {
 }
 
 // submit sends a form with the anti-forgery key of the logged in account.
-func (s *Session) submit(ctx context.Context, path string, form url.Values) (string, error) {
+func (s *Session) submit(ctx context.Context, path string, form url.Values, files ...Upload) (string, error) {
 	if s.Token() == "" {
 		return "", ErrLoggedOut
 	}
@@ -178,23 +197,23 @@ func (s *Session) submit(ctx context.Context, path string, form url.Values) (str
 	}
 	key := match[1]
 	form.Set("my_post_key", key)
-	return s.do(ctx, http.MethodPost, path, form)
+	return s.send(ctx, path, form, files)
 }
 
 // Reply posts in an existing thread. The caller checks the database to know whether it worked.
-func (s *Session) Reply(ctx context.Context, tid int64, subject, message string) (string, error) {
+func (s *Session) Reply(ctx context.Context, tid int64, subject, message string, files ...Upload) (string, error) {
 	page, err := s.submit(ctx, fmt.Sprintf("newreply.php?tid=%d", tid), url.Values{
 		"action": {"do_newreply"}, "tid": {strconv.FormatInt(tid, 10)},
 		"subject": {subject}, "message": {message},
-	})
+	}, files...)
 	return reason(page), err
 }
 
 // NewThread opens a thread in a forum.
-func (s *Session) NewThread(ctx context.Context, fid int64, subject, message string) (string, error) {
+func (s *Session) NewThread(ctx context.Context, fid int64, subject, message string, files ...Upload) (string, error) {
 	page, err := s.submit(ctx, fmt.Sprintf("newthread.php?fid=%d", fid), url.Values{
 		"action": {"do_newthread"}, "subject": {subject}, "message": {message},
-	})
+	}, files...)
 	return reason(page), err
 }
 

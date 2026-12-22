@@ -82,6 +82,8 @@ func (s *Store) Forget(ctx context.Context, owner string) error {
 	for _, query := range []string{
 		`DELETE FROM queue WHERE room IN (SELECT room_id FROM my_rooms WHERE owner=$1)`,
 		`DELETE FROM my_posts WHERE owner=$1`,
+		`DELETE FROM my_files WHERE owner=$1`,
+		`DELETE FROM my_pms WHERE owner=$1`,
 		`DELETE FROM my_threads WHERE owner=$1`,
 		`DELETE FROM my_rooms WHERE owner=$1`,
 	} {
@@ -99,4 +101,63 @@ func (s *Store) Owners(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// HasFile says whether an attachment is already in this person's rooms.
+func (s *Store) HasFile(ctx context.Context, owner string, aid int64) (bool, error) {
+	var pid int64
+	return s.one(ctx, `SELECT pid FROM my_files WHERE owner=$1 AND aid=$2`, []any{owner, aid}, &pid)
+}
+
+// SaveFile records an attachment. An empty event means there is nothing to remove later.
+func (s *Store) SaveFile(ctx context.Context, owner string, aid, pid int64, event string) error {
+	return s.exec(ctx, `INSERT INTO my_files VALUES ($1,$2,$3,$4) ON CONFLICT (owner, aid) DO NOTHING`, owner, aid, pid, event)
+}
+
+// FileEvents are the events that showed the attachments of a post.
+func (s *Store) FileEvents(ctx context.Context, owner string, pid int64) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT event_id FROM my_files WHERE owner=$1 AND pid=$2 AND event_id<>''`, owner, pid)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// PM is a private message shown in a person's room.
+type PM struct {
+	ID                     int64
+	Event, Sender, Subject string
+}
+
+func (s *Store) SavePM(ctx context.Context, owner string, m PM) error {
+	return s.exec(ctx, `INSERT INTO my_pms VALUES ($1,$2,$3,$4,$5) ON CONFLICT (owner, pmid) DO NOTHING`,
+		owner, m.ID, m.Event, m.Sender, m.Subject)
+}
+
+func (s *Store) HasPM(ctx context.Context, owner string, pmid int64) (bool, error) {
+	var found int64
+	return s.one(ctx, `SELECT pmid FROM my_pms WHERE owner=$1 AND pmid=$2`, []any{owner, pmid}, &found)
+}
+
+func (s *Store) PMByEvent(ctx context.Context, owner, event string) (*PM, error) {
+	m := &PM{Event: event}
+	found, err := s.one(ctx, `SELECT pmid, sender, subject FROM my_pms WHERE owner=$1 AND event_id=$2`,
+		[]any{owner, event}, &m.ID, &m.Sender, &m.Subject)
+	if !found {
+		return nil, err
+	}
+	return m, err
+}
+
+func (s *Store) DeleteFiles(ctx context.Context, owner string, pid int64) error {
+	return s.exec(ctx, `DELETE FROM my_files WHERE owner=$1 AND pid=$2`, owner, pid)
+}
+
+// PostByFile is the post whose attachment an event shows, or nil.
+func (s *Store) PostByFile(ctx context.Context, owner, event string) (*MyPost, error) {
+	list, err := s.myPosts(ctx, `owner=$1 AND pid IN (SELECT pid FROM my_files WHERE owner=$1 AND event_id=$2)`, owner, event)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
 }

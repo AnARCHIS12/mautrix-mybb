@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -44,6 +45,10 @@ type Config struct {
 		Interval      time.Duration `yaml:"interval"`
 		FullInterval  time.Duration `yaml:"full_interval"`
 		InitialImport bool          `yaml:"initial_import"`
+		// Personal mode only.
+		HistoryPages    int  `yaml:"history_pages"`
+		ForumPages      int  `yaml:"forum_pages"`
+		PrivateMessages bool `yaml:"private_messages"`
 	} `yaml:"sync"`
 }
 
@@ -57,12 +62,19 @@ func Load(path string) (*Config, error) {
 	cfg.MyBB.Prefix = "mybb_"
 	cfg.Matrix.ListenHost = "0.0.0.0"
 	cfg.Matrix.ListenPort = 29345
-	cfg.Sync.Interval = 10 * time.Second
-	cfg.Sync.FullInterval = 5 * time.Minute
 	cfg.Sync.InitialImport = true
+	cfg.Sync.HistoryPages, cfg.Sync.ForumPages = 5, 1
+	cfg.Sync.PrivateMessages = true
 	if err = yaml.Unmarshal([]byte(os.ExpandEnv(string(raw))), cfg); err != nil {
 		return nil, fmt.Errorf("parse configuration: %w", err)
 	}
+	// Reading somebody else's pages costs them more than reading our own database.
+	interval, full := 10*time.Second, 5*time.Minute
+	if cfg.Mode == ModePersonal {
+		interval, full = time.Minute, 6*time.Hour
+	}
+	cfg.Sync.Interval = cmp.Or(cfg.Sync.Interval, interval)
+	cfg.Sync.FullInterval = cmp.Or(cfg.Sync.FullInterval, full)
 	if len(cfg.Matrix.AllowedServers) == 0 {
 		cfg.Matrix.AllowedServers = []string{cfg.Matrix.Domain}
 	}

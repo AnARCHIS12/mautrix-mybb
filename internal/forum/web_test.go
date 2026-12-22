@@ -30,3 +30,16 @@ func TestParseThreadKeepsOnlySafeMarkup(t *testing.T) {
 		t.Errorf("markup lost: %q", post.HTML)
 	}
 }
+
+func TestQuotedFileName(t *testing.T) {
+	if got := quoted("photo d'été\r\n\"x\".jpg"); got != `photo d'été\"x\".jpg` {
+		t.Errorf("quoted = %s", got)
+	}
+}
+
+func TestPollIgnoresMemberLinks(t *testing.T) {
+	doc, _ := html.Parse(strings.NewReader(`<table><tr><td><a href="https://x.org/polls.php?action=showresults&amp;pid=1">a</a></td></tr></table>`))
+	if poll := parsePoll(doc); poll != nil {
+		t.Errorf("poll = %+v", poll)
+	}
+}

@@ -33,7 +33,7 @@ BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -
 
 Avec `mode: personal`, aucun accès à la base n'est nécessaire. Chaque personne se connecte avec `!mybb login` et reçoit un Space privé avec le logo du forum, contenant les forums que son compte voit. Seuls `mybb.url`, `matrix`, `database_url` et `secret_key` sont requis.
 
-Limites de ce mode : seuls la première page de sujets de chaque forum et la dernière page de chaque sujet sont lues ; la suppression d'un sujet entier n'est pas détectée ; le forum peut marquer les sujets comme lus ; la lecture dépend des pages du thème. Les messages réservés aux membres sont copiés sur votre serveur Matrix : demandez l'accord de l'administration du forum.
+Limites de ce mode : MyBB n'a pas de réactions ; la suppression d'un sujet entier n'est pas détectée ; le forum peut marquer les sujets comme lus ; la lecture dépend des pages du thème. Les messages privés ou réservés aux membres sont copiés sur votre serveur Matrix : demandez l'accord de l'administration du forum.
 
 ## Fonctions
 
@@ -44,7 +44,8 @@ Limites de ce mode : seuls la première page de sujets de chaque forum et la der
 | Nouveaux messages, dans les deux sens | oui |
 | Modifications et suppressions, dans les deux sens | oui, avec les limites ci-dessous |
 | Liaison de son propre compte du forum | oui |
-| Pièces jointes et fichiers | non |
+| Pièces jointes et fichiers | en mode personnel |
+| Messages privés, sondages, recherche | en mode personnel |
 | Chiffrement des salons (E2EE) | non |
 
 ## Prérequis
@@ -56,7 +57,7 @@ Limites de ce mode : seuls la première page de sujets de chaque forum et la der
 
 ## Utilisation dans Matrix
 
-Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis `!mybb login <pseudo> <mot de passe>`. Le mot de passe n'est pas conservé ; la session l'est, chiffrée. Le Space principal est `#_mybb_forum:votre.serveur`. Répondez dans le fil d'un sujet ; pour un nouveau sujet, écrivez `!topic <titre>` et le texte à la ligne.
+Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis `!mybb login <pseudo> <mot de passe>`. Le mot de passe n'est pas conservé ; la session l'est, chiffrée. Le Space principal est `#_mybb_forum:votre.serveur`. Répondez dans le fil d'un sujet ; pour un nouveau sujet, écrivez `!topic <titre>` et le texte à la ligne. En mode personnel, un simple message ouvre un sujet (première ligne : titre).
 
 ## Configuration
 

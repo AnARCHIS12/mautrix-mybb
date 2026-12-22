@@ -33,7 +33,7 @@ BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -
 
 Kun `mode: personal`, neniu aliro al la datumbazo necesas. Ĉiu persono ensalutas per `!mybb login` kaj ricevas privatan Space kun la emblemo de la forumo, enhavantan la forumojn videblajn al sia konto. Nur `mybb.url`, `matrix`, `database_url` kaj `secret_key` estas bezonataj.
 
-Limoj de ĉi tiu reĝimo: nur la unua paĝo de temoj de ĉiu forumo kaj la lasta paĝo de ĉiu temo estas legataj ; forigo de tuta temo ne estas rimarkata ; la forumo povas marki la temojn kiel legitajn ; la legado dependas de la paĝoj de la etoso. La mesaĝoj rezervitaj al membroj estas kopiataj sur vian Matrix-servilon: petu la konsenton de la forumaj administrantoj.
+Limoj de ĉi tiu reĝimo: reagoj ne ekzistas en MyBB; la forigo de tuta temo ne estas rimarkata; la forumo povas marki temojn kiel legitajn; la legado dependas de la paĝoj de la etoso. Mesaĝoj privataj aŭ rezervitaj al membroj estas kopiataj sur vian servilon: petu la konsenton de la administrantoj de la forumo.
 
 ## Funkcioj
 
@@ -44,7 +44,8 @@ Limoj de ĉi tiu reĝimo: nur la unua paĝo de temoj de ĉiu forumo kaj la lasta
 | Novaj mesaĝoj, ambaŭdirekte | jes |
 | Ŝanĝoj kaj forigoj, ambaŭdirekte | jes, kun la limoj sube |
 | Ligo de propra foruma konto | jes |
-| Kunsendaĵoj kaj dosieroj | ne |
+| Kunsendaĵoj kaj dosieroj | en persona reĝimo |
+| Privataj mesaĝoj, enketoj, serĉo | en persona reĝimo |
 | Ĉifrado de la salonoj (E2EE) | ne |
 
 ## Antaŭkondiĉoj
@@ -56,7 +57,7 @@ Limoj de ĉi tiu reĝimo: nur la unua paĝo de temoj de ĉiu forumo kaj la lasta
 
 ## Uzado en Matrix
 
-Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio.
+Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio. En persona reĝimo, simpla mesaĝo malfermas temon (unua linio: titolo).
 
 ## Agordo
 

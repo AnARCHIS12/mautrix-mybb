@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+
+- Personal mode: pictures and files go to the forum as attachments, and attachments come back to Matrix.
+- Personal mode: private messages in a room of their own, with replies and new messages.
+- Personal mode: polls are shown and can be voted on; `!search` searches the forum.
+- Personal mode: `!edit` and `!delete` also act on your own posts written on the forum.
+- Personal mode: a plain message opens a topic, no `!topic` needed.
+- Personal mode: earlier pages of a topic are imported when it is first met.
+- Personal mode: far fewer requests, a forum is only read when its line on the index changes.
+- Pictures hosted elsewhere appear as links.
+
 ## 0.5.1
 
 - Personal mode: log in with a forum account and get a private Space, without database access.

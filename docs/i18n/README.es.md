@@ -33,7 +33,7 @@ BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -
 
 Con `mode: personal` no hace falta acceso a la base de datos. Cada persona se conecta con `!mybb login` y recibe un Space privado con el logotipo del foro, con los foros que ve su cuenta. Solo se necesitan `mybb.url`, `matrix`, `database_url` y `secret_key`.
 
-Límites de este modo: solo se leen la primera página de temas de cada foro y la última página de cada tema; no se detecta el borrado de un tema entero; el foro puede marcar los temas como leídos; la lectura depende de las páginas del tema visual. Los mensajes reservados a miembros se copian en su servidor Matrix: pida el acuerdo de la administración del foro.
+Límites de este modo: MyBB no tiene reacciones; no se detecta el borrado de un tema entero; el foro puede marcar temas como leídos; la lectura depende de las páginas del tema visual. Los mensajes privados o reservados a miembros se copian en su servidor: pida el acuerdo de la administración del foro.
 
 ## Funciones
 
@@ -44,7 +44,8 @@ Límites de este modo: solo se leen la primera página de temas de cada foro y l
 | Mensajes nuevos, en ambos sentidos | sí |
 | Cambios y borrados, en ambos sentidos | sí, con los límites de abajo |
 | Vinculación de su propia cuenta del foro | sí |
-| Adjuntos y archivos | no |
+| Adjuntos y archivos | en modo personal |
+| Mensajes privados, encuestas, búsqueda | en modo personal |
 | Cifrado de las salas (E2EE) | no |
 
 ## Requisitos
@@ -56,7 +57,7 @@ Límites de este modo: solo se leen la primera página de temas de cada foro y l
 
 ## Uso desde Matrix
 
-Invite a `@_mybb_bot:su.servidor` a una conversación privada y escriba `!mybb login <usuario> <contraseña>`. La contraseña no se guarda; la sesión sí, cifrada. El Space principal es `#_mybb_forum:su.servidor`. Responda en el hilo de un tema; para un tema nuevo escriba `!topic <título>` y el texto en la línea siguiente.
+Invite a `@_mybb_bot:su.servidor` a una conversación privada y escriba `!mybb login <usuario> <contraseña>`. La contraseña no se guarda; la sesión sí, cifrada. El Space principal es `#_mybb_forum:su.servidor`. Responda en el hilo de un tema; para un tema nuevo escriba `!topic <título>` y el texto en la línea siguiente. En modo personal, un mensaje simple abre un tema (primera línea: título).
 
 ## Configuración
 

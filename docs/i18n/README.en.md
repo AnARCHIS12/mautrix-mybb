@@ -33,7 +33,7 @@ BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -
 
 With `mode: personal`, no database access is needed. Each person logs in with `!mybb login` and gets a private Space with the forum's logo, holding the forums their account can see. Only `mybb.url`, `matrix`, `database_url` and `secret_key` are required.
 
-Limits of this mode: only the first page of topics of each forum and the last page of each topic are read; the removal of a whole topic is not noticed; the forum may mark topics as read; reading depends on the theme's pages. Members-only messages are copied to your homeserver: ask the forum administrators for their agreement.
+Limits of this mode: MyBB has no reactions; the removal of a whole topic is not noticed; the forum may mark topics as read; reading depends on the theme's pages. Private and members-only messages are copied to your homeserver: ask the forum administrators for their agreement.
 
 ## Features
 
@@ -44,7 +44,8 @@ Limits of this mode: only the first page of topics of each forum and the last pa
 | New messages, both ways | yes |
 | Edits and deletions, both ways | yes, with the limits below |
 | Linking your own forum account | yes |
-| Attachments and files | no |
+| Attachments and files | in personal mode |
+| Private messages, polls, search | in personal mode |
 | Room encryption (E2EE) | no |
 
 ## Requirements
@@ -56,7 +57,7 @@ Limits of this mode: only the first page of topics of each forum and the last pa
 
 ## Using it from Matrix
 
-Invite `@_mybb_bot:your.server` to a private chat, then `!mybb login <username> <password>`. The password is not kept; the session is, encrypted. The root Space is `#_mybb_forum:your.server`. Reply in a topic's thread; for a new topic write `!topic <title>` and the text on the next line.
+Invite `@_mybb_bot:your.server` to a private chat, then `!mybb login <username> <password>`. The password is not kept; the session is, encrypted. The root Space is `#_mybb_forum:your.server`. Reply in a topic's thread; for a new topic write `!topic <title>` and the text on the next line. In personal mode, a plain message opens a topic (first line: title).
 
 ## Configuration
 

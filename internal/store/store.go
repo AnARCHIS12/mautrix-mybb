@@ -40,7 +40,12 @@ CREATE TABLE IF NOT EXISTS my_posts (
 	hash text NOT NULL, from_matrix boolean NOT NULL, edits text NOT NULL DEFAULT '', merged boolean NOT NULL DEFAULT false,
 	PRIMARY KEY (owner, pid));
 CREATE TABLE IF NOT EXISTS my_threads (
-	owner text NOT NULL, tid bigint NOT NULL, mark text NOT NULL, PRIMARY KEY (owner, tid));`
+	owner text NOT NULL, tid bigint NOT NULL, mark text NOT NULL, PRIMARY KEY (owner, tid));
+CREATE TABLE IF NOT EXISTS my_files (
+	owner text NOT NULL, aid bigint NOT NULL, pid bigint NOT NULL, event_id text NOT NULL, PRIMARY KEY (owner, aid));
+CREATE TABLE IF NOT EXISTS my_pms (
+	owner text NOT NULL, pmid bigint NOT NULL, event_id text NOT NULL, sender text NOT NULL, subject text NOT NULL,
+	PRIMARY KEY (owner, pmid));`
 
 // Post origins.
 const (

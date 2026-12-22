@@ -35,3 +35,7 @@ sync:
   interval: 10s      # new posts
   full_interval: 5m  # edits and removals
   initial_import: true
+  # Personal mode (defaults there: interval 1m, full_interval 6h).
+  history_pages: 5        # earlier pages brought along with a topic met for the first time
+  forum_pages: 1          # pages of each forum's topic list read at every full pass
+  private_messages: true  # copy private messages into a room of their own

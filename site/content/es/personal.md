@@ -7,8 +7,8 @@ Un Space privado con el logotipo del foro, con una sala por cada foro visible pa
 ## Conectarse
 Invite a `@_mybb_bot:su.servidor` a una conversación privada y envíe `!mybb login <usuario> <contraseña>`. El mensaje se borra y la contraseña no se guarda; la sesión sí, cifrada.
 
-## Lo que se lee
-La primera página de temas de cada foro y la última página de cada tema. Las peticiones se espacian medio segundo. Los cambios y borrados se releen cada `sync.full_interval`.
+## Qué se lee
+El índice cada minuto; un foro solo cuando cambia su línea. La primera página de temas (`sync.forum_pages`) y, para un tema nuevo, hasta cinco páginas (`sync.history_pages`). Se copian adjuntos, encuestas y mensajes privados (`sync.private_messages: false` excluye estos últimos). Las peticiones se espacian medio segundo; las modificaciones y borrados se releen cada `sync.full_interval` (6 horas).
 
 ## Límites
 - No se detecta el borrado de un tema entero.
@@ -18,4 +18,4 @@ La primera página de temas de cada foro y la última página de cada tema. Las 
 - Conectarse con otra cuenta del foro crea salas nuevas; las antiguas quedan en Matrix, sin actualizarse.
 
 ## Antes de usarlo
-> Los mensajes reservados a miembros se copian en su servidor Matrix, donde quien lo administra puede leerlos. Pida el acuerdo de la administración del foro, que puede rechazar este tipo de acceso.
+> Los mensajes privados y los reservados a miembros se copian sin cifrar en su servidor Matrix, donde su administración puede leerlos. El foro marca como leídos los mensajes privados copiados. Los mensajes reservados a miembros se copian en su servidor Matrix, donde quien lo administra puede leerlos. Pida el acuerdo de la administración del foro, que puede rechazar este tipo de acceso.

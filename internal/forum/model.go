@@ -6,6 +6,7 @@ type Forum struct {
 	ID, ParentID int64
 	Name, Topic  string
 	Category     bool
+	Mark         string // what the index showed, for forums read through the pages
 }
 
 // PostRef is the light view of a post used to detect new, changed and removed posts.

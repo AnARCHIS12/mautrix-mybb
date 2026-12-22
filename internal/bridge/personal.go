@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +23,8 @@ import (
 
 const (
 	spaceKey = "space"
+	// maxSubject is the longest subject MyBB takes.
+	maxSubject = 85
 	// pace spaces the requests made to a forum we only have a member account on.
 	pace = 500 * time.Millisecond
 )
@@ -34,11 +35,15 @@ type personal struct {
 	*Bridge
 	sessions map[string]*forum.Session
 	reread   map[string]time.Time
+	marks    map[string]string // forum index lines already followed up, lost on restart
+	tries    map[string]int    // failures of each attachment, guarded by mu
+	relinked map[string]int    // times the forum account behind a person changed, guarded by mu
 }
 
 // RunPersonal serves the appservice and mirrors each linked account into its own space.
 func (b *Bridge) RunPersonal(ctx context.Context) error {
-	p := &personal{Bridge: b, sessions: map[string]*forum.Session{}, reread: map[string]time.Time{}}
+	p := &personal{Bridge: b, sessions: map[string]*forum.Session{}, reread: map[string]time.Time{}, marks: map[string]string{},
+		tries: map[string]int{}, relinked: map[string]int{}}
 	kick := make(chan struct{}, 1)
 	b.keep = func(ctx context.Context, link store.Link, uid int64) error {
 		if err := p.adopt(ctx, link, uid); err != nil {
@@ -101,6 +106,7 @@ func (p *personal) adopt(ctx context.Context, link store.Link, uid int64) error 
 			return err
 		}
 		delete(p.reread, link.MXID)
+		p.relinked[link.MXID]++
 	}
 	delete(p.sessions, link.MXID)
 	if err = p.db.SetValue(ctx, "account:"+link.MXID, account); err != nil {
@@ -156,7 +162,13 @@ func (p *personal) sync(ctx context.Context, owner string) error {
 	if err != nil || session == nil {
 		return err
 	}
-	err = p.syncForums(ctx, owner)
+	p.mu.Lock()
+	pass := context.WithValue(ctx, passKey{}, p.relinked[owner])
+	p.mu.Unlock()
+	err = p.syncForums(pass, owner)
+	if errors.Is(err, errRelinked) {
+		return nil // the next pass starts over with the new account
+	}
 	if errors.Is(err, forum.ErrLoggedOut) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -165,10 +177,17 @@ func (p *personal) sync(ctx context.Context, owner string) error {
 	return err
 }
 
+type passKey struct{}
+
+var errRelinked = errors.New("another forum account was linked")
+
 // locked runs one step while no message is being written to the forum.
 func (p *personal) locked(ctx context.Context, owner string, step func(*forum.Session) error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if since, ok := ctx.Value(passKey{}).(int); ok && since != p.relinked[owner] {
+		return errRelinked
+	}
 	session, err := p.session(ctx, owner)
 	if err != nil || session == nil {
 		return err
@@ -195,37 +214,81 @@ func (p *personal) syncForums(ctx context.Context, owner string) error {
 	p.mu.Unlock()
 	full := time.Since(last) >= p.cfg.Sync.FullInterval
 	for _, f := range forums {
-		var room string
-		var threads []forum.WebThread
-		err = p.locked(ctx, owner, func(s *forum.Session) (err error) {
-			if room, err = p.room(ctx, owner, fmt.Sprintf("forum:%d", f.ID), f.Name, space); err != nil {
-				return err
-			}
-			threads, err = s.Threads(ctx, f.ID)
-			return err
-		})
-		if errors.Is(err, forum.ErrLoggedOut) {
-			return err
+		if err = p.syncForum(ctx, owner, space, f, full); errors.Is(err, forum.ErrLoggedOut) || errors.Is(err, errRelinked) || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		} else if err != nil {
+			p.log.Error("forum not read, will retry", "fid", f.ID, "error", err)
 		}
-		if err != nil {
-			p.log.Error("forum not read", "fid", f.ID, "error", err)
-			continue
-		}
-		for _, thread := range slices.Backward(threads) { // oldest activity first
-			err = p.locked(ctx, owner, func(s *forum.Session) error {
-				return p.syncThread(ctx, s, owner, f.ID, id.RoomID(room), thread, full)
-			})
-			if errors.Is(err, forum.ErrLoggedOut) || ctx.Err() != nil {
-				return errors.Join(err, ctx.Err())
-			}
-			if err != nil {
-				p.log.Error("thread not read", "tid", thread.ID, "error", err)
-			}
+	}
+	if p.cfg.Sync.PrivateMessages {
+		if err = p.syncPMs(ctx, owner, space); errors.Is(err, forum.ErrLoggedOut) {
+			return err
+		} else if err != nil {
+			p.log.Error("private messages not read", "error", err)
 		}
 	}
 	if full {
 		p.mu.Lock()
 		p.reread[owner] = time.Now()
+		p.mu.Unlock()
+	}
+	return nil
+}
+
+// syncForum reads a forum when its line on the index moved, which spares most requests.
+func (p *personal) syncForum(ctx context.Context, owner, space string, f forum.Forum, full bool) error {
+	key := fmt.Sprintf("%s|%d", owner, f.ID)
+	p.mu.Lock()
+	seen := p.marks[key]
+	p.mu.Unlock()
+	if !full && f.Mark != "" && f.Mark == seen {
+		return nil
+	}
+	var room string
+	var threads []forum.WebThread
+	pages := 1
+	if full {
+		pages = max(1, p.cfg.Sync.ForumPages)
+	}
+	err := p.locked(ctx, owner, func(s *forum.Session) (err error) {
+		room, err = p.room(ctx, owner, fmt.Sprintf("forum:%d", f.ID), f.Name, space)
+		return err
+	})
+	for page := 1; err == nil && page <= pages; page++ {
+		err = p.locked(ctx, owner, func(s *forum.Session) error {
+			listed, err := s.Threads(ctx, f.ID, page)
+			fresh := 0
+			for _, t := range listed {
+				if !slices.ContainsFunc(threads, func(k forum.WebThread) bool { return k.ID == t.ID }) {
+					threads = append(threads, t)
+					fresh++
+				}
+			}
+			if fresh == 0 { // past the last page, or only the pinned threads again
+				pages = page
+			}
+			return err
+		})
+	}
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, thread := range slices.Backward(threads) { // oldest activity first
+		err = p.locked(ctx, owner, func(s *forum.Session) error {
+			return p.syncThread(ctx, s, owner, f.ID, id.RoomID(room), thread, full)
+		})
+		if errors.Is(err, forum.ErrLoggedOut) || errors.Is(err, errRelinked) || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		if err != nil {
+			p.log.Error("thread not read", "tid", thread.ID, "error", err)
+			failed = err
+		}
+	}
+	if failed == nil {
+		p.mu.Lock()
+		p.marks[key] = f.Mark
 		p.mu.Unlock()
 	}
 	return nil
@@ -287,6 +350,19 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 	if err != nil {
 		return err
 	}
+	// A thread met for the first time brings its earlier pages, oldest first.
+	if !seen && page.Number > 1 {
+		var earlier []forum.WebPost
+		for n := max(1, page.Number-p.cfg.Sync.HistoryPages+1); n < page.Number; n++ {
+			older, err := s.Thread(ctx, t.ID, n)
+			if err != nil {
+				return err
+			}
+			earlier = append(earlier, older.Posts...)
+			page.First = page.First || n == 1
+		}
+		page.Posts = append(earlier, page.Posts...)
+	}
 	// Many new replies can push some onto the previous page.
 	if page.Number > 1 && len(known) > 0 && page.Posts[0].ID > known[len(known)-1].ID {
 		previous, err := s.Thread(ctx, t.ID, page.Number-1)
@@ -302,13 +378,24 @@ func (p *personal) syncThread(ctx context.Context, s *forum.Session, owner strin
 		index := slices.IndexFunc(known, func(k store.MyPost) bool { return k.ID == post.ID })
 		switch {
 		case index < 0:
-			err = p.show(ctx, owner, fid, room, t, post, i == 0 && page.Number == 1)
+			err = p.show(ctx, owner, fid, room, t, post, i == 0 && (page.Number == 1 || page.First))
 		case known[index].Hash != post.Hash && !known[index].FromMatrix:
 			err = p.amend(ctx, room, known[index], post)
 		}
 		if err != nil {
 			return fmt.Errorf("post %d: %w", post.ID, err)
 		}
+	}
+	if err = p.showPoll(ctx, owner, room, t.ID, page.Poll); err != nil {
+		return err
+	}
+	// Files come last: one that fails leaves every message in place and is tried again.
+	var failed error
+	for _, post := range page.Posts {
+		failed = errors.Join(failed, p.showFiles(ctx, s, owner, room, t.ID, post))
+	}
+	if failed != nil {
+		return failed
 	}
 	return p.db.SaveThreadMark(ctx, owner, t.ID, t.Mark)
 }
@@ -319,18 +406,7 @@ func (p *personal) drop(ctx context.Context, room id.RoomID, known []store.MyPos
 		if old.ID < shown[0].ID || slices.ContainsFunc(shown, func(s forum.WebPost) bool { return s.ID == old.ID }) {
 			continue
 		}
-		for _, target := range append(strings.Fields(old.Edits), old.EventID) {
-			_, err := p.as.BotIntent().RedactEvent(ctx, room, id.EventID(target),
-				mautrix.ReqRedact{TxnID: "mybb_gone_" + target})
-			if err != nil {
-				return fmt.Errorf("redact: %w", err)
-			}
-		}
-		// A post restored later must not reuse the transaction of the redacted event.
-		if err := p.db.SetValue(ctx, generation(room, old.ID), old.EventID); err != nil {
-			return err
-		}
-		if err := p.db.DeleteMyPost(ctx, old.Owner, old.ID); err != nil {
+		if err := p.discard(ctx, room, old, ""); err != nil {
 			return err
 		}
 	}
@@ -504,7 +580,7 @@ func (p *personal) receive(ctx context.Context, evt *event.Event) {
 	for err == nil {
 		var key string
 		if key, err = p.db.MyRoomKey(ctx, evt.Sender.String(), evt.RoomID.String()); err == nil {
-			if !strings.HasPrefix(key, "forum:") {
+			if !strings.HasPrefix(key, "forum:") && key != pmKey {
 				return
 			}
 			err = p.db.Enqueue(ctx, evt.ID.String(), evt.RoomID.String(), data)
@@ -618,7 +694,7 @@ func (p *personal) safe(ctx context.Context, q queued) (err error) {
 	case q.Message.RelatesTo.GetReplaceID() != "":
 		err = p.change(ctx, session, q)
 	default:
-		err = p.write(ctx, session, q)
+		err = p.route(ctx, session, q)
 	}
 	if errors.Is(err, forum.ErrLoggedOut) {
 		return p.lost(ctx, owner, session)
@@ -626,31 +702,31 @@ func (p *personal) safe(ctx context.Context, q queued) (err error) {
 	return err
 }
 
-func (p *personal) write(ctx context.Context, s *forum.Session, q queued) error {
-	body, ok := text(q.Message)
-	if !ok {
-		p.notice(ctx, q.Room, "", p.tr.T("no_media"))
-		return nil
+func (p *personal) write(ctx context.Context, s *forum.Session, q queued, fid int64) error {
+	body, files, ok, err := p.outgoing(ctx, q)
+	if err != nil || !ok {
+		return err
 	}
 	owner := q.Sender.String()
-	key, err := p.db.MyRoomKey(ctx, owner, q.Room.String())
-	if err != nil {
-		return err
-	}
-	fid, err := strconv.ParseInt(strings.TrimPrefix(key, "forum:"), 10, 64)
-	if err != nil {
-		return err
-	}
 	parent := q.Message.RelatesTo.GetThreadParent()
 	if parent == "" {
 		parent = q.Message.RelatesTo.GetReplyTo()
 	}
 	if parent == "" {
-		return p.open(ctx, s, q, fid, body)
+		return p.open(ctx, s, q, fid, body, files)
 	}
-	post, err := p.db.MyPostByEvent(ctx, owner, parent.String())
-	if err != nil || post == nil || post.ForumID != fid {
+	if bang(body) {
+		p.notice(ctx, q.Room, q.ID, p.tr.T("unknown_command"))
+		return nil
+	}
+	// 5: a reply to anything that is not a post is said not to be published.
+	post, err := p.postByEvent(ctx, owner, parent)
+	if err != nil {
 		return err
+	}
+	if post == nil || post.ForumID != fid {
+		p.notice(ctx, q.Room, q.ID, p.tr.T("not_published"))
+		return nil
 	}
 	before, err := s.Thread(ctx, post.ThreadID, 0)
 	if err != nil {
@@ -660,7 +736,7 @@ func (p *personal) write(ctx context.Context, s *forum.Session, q queued) error 
 	if err != nil {
 		return err
 	}
-	said, err := s.Reply(ctx, post.ThreadID, subject, body)
+	said, err := s.Reply(ctx, post.ThreadID, subject, body, files...)
 	if err != nil {
 		return unsure(err)
 	}
@@ -669,20 +745,26 @@ func (p *personal) write(ctx context.Context, s *forum.Session, q queued) error 
 		return unsure(err)
 	}
 	var highest int64
-	old := map[int64]string{}
+	old := map[int64]forum.WebPost{}
 	for _, b := range before.Posts {
-		highest, old[b.ID] = max(highest, b.ID), b.Hash
+		highest, old[b.ID] = max(highest, b.ID), b
 	}
 	for _, a := range after.Posts {
 		if a.AuthorID != s.UserID() {
 			continue
 		}
 		if a.ID > highest {
+			if err = p.sentFiles(ctx, owner, a, nil); err != nil {
+				return err
+			}
 			return p.db.SaveMyPost(ctx, store.MyPost{Owner: owner, ID: a.ID, ThreadID: post.ThreadID,
 				ForumID: fid, EventID: q.ID.String(), Hash: a.Hash, FromMatrix: true})
 		}
 		// MyBB appended it to the previous post: remember the new text so it is not echoed.
-		if hash, seen := old[a.ID]; seen && hash != a.Hash {
+		if was, seen := old[a.ID]; seen && (was.Hash != a.Hash || len(a.Files) > len(was.Files)) {
+			if err = p.sentFiles(ctx, owner, a, was.Files); err != nil {
+				return err
+			}
 			known, err := p.db.MyThread(ctx, owner, post.ThreadID)
 			if i := slices.IndexFunc(known, func(k store.MyPost) bool { return k.ID == a.ID }); err == nil && i >= 0 {
 				known[i].Hash, known[i].Merged = a.Hash, true
@@ -703,12 +785,27 @@ func outcome(said string) error {
 	return &forum.Refusal{Reason: said}
 }
 
-// open starts a new thread from a "!topic" message.
-func (p *personal) open(ctx context.Context, s *forum.Session, q queued, fid int64, body string) error {
-	rest, ok := strings.CutPrefix(body, topicPrefix)
-	title, message, _ := strings.Cut(rest, "\n")
-	title, message = strings.TrimSpace(title), strings.TrimSpace(message)
-	if !ok || title == "" || message == "" {
+// topic splits a message written outside a thread: its first line is the subject, the rest
+// the text. "!topic" in front is accepted. An unknown command is refused, never published.
+func topic(body string) (subject, message string, ok bool) {
+	if rest, found := cutCommand(body, strings.TrimSpace(topicPrefix)); found {
+		body = rest
+	} else if bang(body) {
+		return "", "", false
+	}
+	body = strings.TrimSpace(body)
+	subject, message, _ = strings.Cut(body, "\n")
+	subject, message = strings.TrimSpace(subject), strings.TrimSpace(message)
+	if runes := []rune(subject); len(runes) > maxSubject {
+		subject, message = strings.TrimSpace(string(runes[:maxSubject-1]))+"…", body
+	}
+	return subject, cmp.Or(message, subject), subject != ""
+}
+
+// open starts a new thread.
+func (p *personal) open(ctx context.Context, s *forum.Session, q queued, fid int64, body string, files []forum.Upload) error {
+	title, message, ok := topic(body)
+	if !ok {
 		p.notice(ctx, q.Room, "", p.tr.T("no_topic"))
 		return nil
 	}
@@ -716,7 +813,7 @@ func (p *personal) open(ctx context.Context, s *forum.Session, q queued, fid int
 	if err != nil {
 		return err
 	}
-	said, err := s.NewThread(ctx, fid, title, message)
+	said, err := s.NewThread(ctx, fid, title, message, files...)
 	if err != nil {
 		return unsure(err)
 	}
@@ -732,6 +829,9 @@ func (p *personal) open(ctx context.Context, s *forum.Session, q queued, fid int
 		page, err := s.Thread(ctx, t.ID, 0)
 		if err != nil || len(page.Posts) == 0 || page.Posts[0].AuthorID != s.UserID() {
 			return unsure(err)
+		}
+		if err = p.sentFiles(ctx, q.Sender.String(), page.Posts[0], nil); err != nil {
+			return err
 		}
 		return p.db.SaveMyPost(ctx, store.MyPost{Owner: q.Sender.String(), ID: page.Posts[0].ID, ThreadID: t.ID,
 			ForumID: fid, EventID: q.ID.String(), Hash: page.Posts[0].Hash, FromMatrix: true})
@@ -779,8 +879,19 @@ func (p *personal) change(ctx context.Context, s *forum.Session, q queued) error
 	if !ok {
 		return nil
 	}
-	if _, before, err := onPage(ctx, s, post.ID); err != nil || before == nil {
+	page, before, err := onPage(ctx, s, post.ID)
+	if err != nil || before == nil {
 		return cmp.Or(err, errUnsure)
+	}
+	// The first line of an opening message was its subject, not part of the text.
+	if page.Number == 1 && page.Posts[0].ID == post.ID {
+		if _, message, ok := topic(body); ok {
+			body = message
+		}
+	}
+	if bang(body) {
+		p.notice(ctx, q.Room, q.ID, p.tr.T("unknown_command"))
+		return nil
 	}
 	// The subject goes back exactly as the forum has it.
 	subject, err := s.FormSubject(ctx, fmt.Sprintf("editpost.php?pid=%d", post.ID))
@@ -825,5 +936,5 @@ func (p *personal) remove(ctx context.Context, s *forum.Session, q queued) error
 	} else if still != nil {
 		return outcome(said)
 	}
-	return p.db.DeleteMyPost(ctx, post.Owner, post.ID)
+	return p.discard(ctx, q.Room, *post, q.Redacts)
 }

@@ -34,6 +34,7 @@ type WebPost struct {
 	ID, AuthorID         int64
 	Author, Avatar, Hash string
 	HTML, Text           string
+	Files                []int64 // attachments
 }
 
 // WebPage is one page of a thread.
@@ -41,6 +42,8 @@ type WebPage struct {
 	Title  string
 	Number int
 	Posts  []WebPost
+	Poll   *Poll
+	First  bool // earlier pages down to the first one were gathered in front
 }
 
 // Page fetches a page as the logged in member. A guest answer means the session ended.
@@ -85,15 +88,41 @@ func parseIndex(doc *html.Node) (title string, forums []Forum) {
 		}
 		if id, _ := strconv.ParseInt(match[1], 10, 64); !seen[id] {
 			seen[id] = true
-			forums = append(forums, Forum{ID: id, Name: name})
+			forums = append(forums, Forum{ID: id, Name: name, Mark: forumMark(n)})
 		}
 	}
 	return title, forums
 }
 
-// Threads lists the first page of a forum, most recently active first.
-func (s *Session) Threads(ctx context.Context, fid int64) ([]WebThread, error) {
-	doc, err := s.Page(ctx, fmt.Sprintf("forumdisplay.php?fid=%d", fid))
+// forumMark summarises the counters and the last post shown beside a forum on the index:
+// while it stays the same, the forum needs no reading. Dates are left out, being relative.
+func forumMark(link *html.Node) (mark string) {
+	row := link
+	for row.Parent != nil && row.DataAtom != atom.Tr {
+		row = row.Parent
+	}
+	for cell := range row.Descendants() {
+		switch {
+		case cell.DataAtom == atom.Td:
+			if text := textOf(cell); text != "" && strings.Trim(text, "0123456789., -") == "" {
+				mark += " " + text
+			}
+		case cell.DataAtom == atom.A:
+			if href := attr(cell, "href"); strings.Contains(href, "lastpost") || userLinkRe.MatchString(href) {
+				mark += " " + href + " " + textOf(cell)
+			}
+		}
+	}
+	return mark
+}
+
+// Threads lists a page of a forum, most recently active first.
+func (s *Session) Threads(ctx context.Context, fid int64, page ...int) ([]WebThread, error) {
+	path := fmt.Sprintf("forumdisplay.php?fid=%d", fid)
+	if len(page) > 0 && page[0] > 1 {
+		path += fmt.Sprintf("&page=%d", page[0])
+	}
+	doc, err := s.Page(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +192,7 @@ func (s *Session) FormSubject(ctx context.Context, path string) (string, error) 
 }
 
 func parseThread(doc *html.Node) *WebPage {
-	out := &WebPage{Number: 1}
+	out := &WebPage{Number: 1, Poll: parsePoll(doc)}
 	for n := range doc.Descendants() {
 		switch {
 		case n.DataAtom == atom.Title && out.Title == "":
@@ -192,6 +221,11 @@ func parsePost(node *html.Node) (post WebPost, ok bool) {
 	}
 	post.ID = id
 	for n := range node.Descendants() {
+		if match := attachmentRe.FindStringSubmatch(attr(n, "href") + attr(n, "src")); match != nil && !within(n, "signature") {
+			if aid, _ := strconv.ParseInt(match[1], 10, 64); !slices.Contains(post.Files, aid) {
+				post.Files = append(post.Files, aid)
+			}
+		}
 		switch {
 		case hasClass(n, "largetext") && post.Author == "":
 			post.Author = textOf(n)
@@ -267,6 +301,11 @@ func clean(body *html.Node) (markup, plain string) {
 		switch {
 		case n.DataAtom == atom.A && isWeb(attr(n, "href")):
 			tag, href = "a", ` href="`+html.EscapeString(attr(n, "href"))+`"`
+		case n.DataAtom == atom.Img && hasClass(n, "mycode_img") && isWeb(attr(n, "src")):
+			// Pictures hosted elsewhere are linked, never fetched by the bridge.
+			source := html.EscapeString(attr(n, "src"))
+			h.WriteString(`<a href="` + source + `">` + source + `</a>`)
+			t.WriteString(attr(n, "src"))
 		case n.DataAtom == atom.Img && attr(n, "alt") != "": // smilies keep their code
 			h.WriteString(html.EscapeString(attr(n, "alt")))
 			t.WriteString(attr(n, "alt"))

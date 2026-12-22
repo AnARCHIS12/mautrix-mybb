@@ -8,7 +8,7 @@ Un Space privé portant le logo du forum, avec un salon par forum visible par vo
 Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis envoyez `!mybb login <pseudo> <mot de passe>`. Le message est effacé, le mot de passe n'est pas conservé ; la session l'est, chiffrée.
 
 ## Ce qui est lu
-La première page des sujets de chaque forum et la dernière page de chaque sujet. Les requêtes sont espacées d'une demi-seconde. Les modifications et suppressions sont relues toutes les `sync.full_interval`.
+L'index chaque minute ; un forum seulement quand sa ligne change. La première page des sujets (`sync.forum_pages`) et, pour un sujet nouveau, jusqu'à cinq pages (`sync.history_pages`). Les pièces jointes, les sondages et les messages privés sont copiés (`sync.private_messages: false` écarte ces derniers). Les requêtes sont espacées d'une demi-seconde ; les modifications et suppressions sont relues toutes les `sync.full_interval` (6 heures).
 
 ## Limites
 - La suppression d'un sujet entier n'est pas détectée.
@@ -18,4 +18,4 @@ La première page des sujets de chaque forum et la dernière page de chaque suje
 - Se connecter avec un autre compte du forum crée de nouveaux salons ; les anciens restent dans Matrix, sans mise à jour.
 
 ## Avant de l'utiliser
-> Des messages réservés aux membres sont copiés sur votre serveur Matrix, lisibles par qui l'administre. Demandez l'accord de l'administration du forum, qui peut refuser ce type d'accès.
+> Les messages privés et les messages réservés aux membres sont copiés sans chiffrement sur votre serveur Matrix, où son administration peut les lire. Le forum marque comme lus les messages privés copiés. Des messages réservés aux membres sont copiés sur votre serveur Matrix, lisibles par qui l'administre. Demandez l'accord de l'administration du forum, qui peut refuser ce type d'accès.

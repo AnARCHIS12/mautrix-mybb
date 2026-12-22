@@ -64,6 +64,20 @@ class Browser:
         key = re.search(r'my_post_key\s*=\s*[\'"]([0-9a-f]{32})', page).group(1)
         return self.open(path, dict(form, my_post_key=key))
 
+    def attach(self, path, form, name, data, kind):
+        page = self.open("usercp.php?action=options")
+        key = re.search(r'my_post_key\s*=\s*[\'"]([0-9a-f]{32})', page).group(1)
+        fields = dict(form, my_post_key=key, posthash=secrets.token_hex(16), submit="1")
+        mark = "----" + secrets.token_hex(8)
+        body = b"".join(f'--{mark}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                        for k, v in fields.items())
+        body += (f'--{mark}\r\nContent-Disposition: form-data; name="attachments[]"; filename="{name}"\r\n'
+                 f'Content-Type: {kind}\r\n\r\n').encode() + data + f"\r\n--{mark}--\r\n".encode()
+        request = urllib.request.Request(f"{FORUM}/{path}", body,
+                                         {"Content-Type": f"multipart/form-data; boundary={mark}"})
+        with self.opener.open(request, timeout=30) as response:
+            return response.read()
+
     def login(self, name):
         page = self.open("member.php?action=login")
         key = re.search(r'name="my_post_key"[^>]*value="([0-9a-f]{32})"', page).group(1)
@@ -106,6 +120,12 @@ class Person:
         content = dict({"msgtype": "m.text", "body": body}, **extra)
         return self.call("PUT", f"rooms/{room}/send/m.room.message/t{self.txn}{time.time_ns()}",
                          content)["event_id"]
+
+    def upload(self, data, kind):
+        request = urllib.request.Request(f"{MATRIX}/_matrix/media/v3/upload", data,
+                                         {"Content-Type": kind, "Authorization": f"Bearer {self.token}"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)["content_uri"]
 
     def redact(self, room, event):
         self.call("PUT", f"rooms/{room}/redact/{event}/r{time.time_ns()}", {})
@@ -345,6 +365,12 @@ def personal_scenario():
     wait("the topic", lambda: sql("SELECT COUNT(*) FROM mybb_threads WHERE subject='Sujet de Dina'") == "1")
     step("modification, suppression et nouveau sujet depuis Matrix")
 
+    time.sleep(2)
+    dina.send(room, "Titre tapé simplement\nTexte sous le titre")
+    wait("the plain topic", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE subject='Titre tapé simplement' AND message='Texte sous le titre'") == "1")
+    step("un simple message ouvre un sujet")
+
     first_of_two = dina.send(room, "Premier de deux", **{"m.relates_to": thread})
     wait("first", lambda: sql("SELECT COUNT(*) FROM mybb_posts WHERE message='Premier de deux'") == "1")
     dina.send(room, "Second de deux", **{"m.relates_to": thread})
@@ -354,6 +380,8 @@ def personal_scenario():
     dina.find(room, "en réunit plusieurs", sender=bot)
     assert sql("SELECT visible FROM mybb_posts WHERE message LIKE '%Second de deux%'") == "1"
     step("messages fusionnés par MyBB : la suppression n'emporte pas le second")
+
+    extras(dina, bot, room, first, admin, alice, tid)
 
     dina.send(chat, "!mybb logout")
     time.sleep(11)
@@ -376,6 +404,85 @@ def personal_scenario():
         step("une autre personne ne peut pas entrer dans le salon")
     else:
         raise AssertionError("a stranger joined a private room")
+
+
+def extras(dina, bot, room, first, admin, alice, tid):
+    """Files, polls, private messages, search and commands."""
+    # A 1x1 PNG.
+    png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c626001000000ffff03000006000557bfabd40000000049454e44ae426082")
+    thread = {"rel_type": "m.thread", "event_id": first["event_id"]}
+    uri = dina.upload(png, "image/png")
+    dina.send(room, "photo-d'été.png", msgtype="m.image", url=uri, info={"mimetype": "image/png"},
+              **{"m.relates_to": thread})
+    wait("the attachment on the forum", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_attachments WHERE filename='photo-d\\'été.png' AND pid>0") == "1")
+    time.sleep(10)
+    assert sum(e.get("content", {}).get("body") == "photo-d'été.png" for e in dina.messages(room)) == 1
+    step("image envoyée depuis Matrix en pièce jointe, sans écho")
+
+    admin.attach(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Voici un fichier joint"},
+                 "notes.txt", b"contenu du fichier", "text/plain")
+    received = dina.find(room, "notes.txt")
+    assert received["content"]["msgtype"] == "m.file", received
+    assert received["content"]["url"].startswith("mxc://")
+    step("pièce jointe du forum reçue dans Matrix")
+
+    admin.submit("newthread.php?fid=2", {"action": "do_newthread", "subject": "Un vote",
+                                         "message": "Choisissez bien", "postpoll": "1", "numpolloptions": "2"})
+    poll_tid = sql("SELECT tid FROM mybb_threads WHERE subject='Un vote'")
+    admin.submit("polls.php", {"action": "do_newpoll", "tid": poll_tid, "question": "Quelle couleur ?",
+                               "options[1]": "Rouge", "options[2]": "Noir", "polloptions": "2", "timeout": "0"})
+    asked = dina.find(room, "Choisissez bien")
+    poll = dina.find(room, "2. Noir", sender=bot)
+    assert "!vote" in poll["content"]["body"]
+    dina.send(room, "!vote 2", **{"m.relates_to": {"rel_type": "m.thread", "event_id": asked["event_id"]}})
+    wait("the vote", lambda: sql("SELECT voteoption FROM mybb_pollvotes") == "2")
+    step("sondage affiché et vote depuis Matrix")
+
+    admin.submit("private.php", {"action": "do_send", "to": "Alice", "subject": "Entre nous",
+                                 "message": "Un secret partagé", "options[savecopy]": "1"})
+    private = {}
+
+    def pm_room():
+        for room_id in dina.call("GET", "sync?timeout=0").get("rooms", {}).get("invite", {}):
+            dina.join(room_id)
+            private["id" if dina.name_of(room_id) == "Messages privés" else "other"] = room_id
+        return private.get("id")
+
+    pms = wait("the private message room", pm_room)
+    message = dina.find(pms, "Un secret partagé")
+    time.sleep(31)  # MyBB's flood control for private messages and searches
+    dina.send(pms, "Bien reçu depuis Matrix", **{"m.relates_to": {"m.in_reply_to": {"event_id": message["event_id"]}}})
+    wait("the answer", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_privatemessages WHERE message='Bien reçu depuis Matrix' AND toid=1 AND folder=1") == "1")
+    step("message privé reçu dans un salon à part, réponse envoyée")
+
+    dina.send(room, "!search Choisissez")
+    dina.find(room, "showthread.php", sender=bot)
+    step("recherche du forum depuis Matrix")
+
+    alice.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid, "subject": "RE",
+                                             "message": "Écrit sur le forum par Alice"})
+    written = dina.find(room, "Écrit sur le forum par Alice")
+    answer = lambda target: {"m.relates_to": {"m.in_reply_to": {"event_id": target}}}
+    dina.send(room, "!edit Corrigé par commande", **answer(written["event_id"]))
+    wait("the command edit", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Corrigé par commande'") == "1")
+    dina.find(room, "Corrigé par commande", sender=written["sender"])
+    dina.send(room, "!delete", **answer(written["event_id"]))
+    wait("the command removal", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Corrigé par commande' AND visible=1") == "0")
+    other = dina.find(room, "Voici un fichier joint")
+    dina.send(room, "!delete", **answer(other["event_id"]))
+    dina.find(room, "vos propres messages", sender=bot)
+    step("!edit et !delete sur ses propres messages seulement")
+
+    dina.send(room, "!pm admin | secret\nne pas publier", **{"m.relates_to": thread})
+    dina.find(room, "rien n'a été publié", sender=bot)
+    assert sql("SELECT COUNT(*) FROM mybb_posts WHERE message LIKE '%ne pas publier%'") == "0"
+    step("commande mal placée : jamais publiée")
 
 
 def switch_to_personal():
