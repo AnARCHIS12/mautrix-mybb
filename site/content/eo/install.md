@@ -47,7 +47,7 @@ BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -
 | `database_url` | PostgreSQL |
 | `secret_key` | 32+ |
 | `sync.interval`, `sync.full_interval` | `10s`, `5m` (`personal`: `1m`, `6h`) |
-| `sync.history_pages`, `sync.forum_pages` | `5`, `1` |
+| `sync.history_pages`, `sync.forum_pages` | `5`, `0` |
 | `sync.private_messages` | `true` |
 
 ## Ĝisdatigi

@@ -37,5 +37,5 @@ sync:
   initial_import: true
   # Personal mode (defaults there: interval 1m, full_interval 6h).
   history_pages: 5        # earlier pages brought along with a topic met for the first time
-  forum_pages: 1          # pages of each forum's topic list read at every full pass
+  forum_pages: 0          # topic list pages walked once to import older topics, 0 for all
   private_messages: true  # copy private messages into a room of their own

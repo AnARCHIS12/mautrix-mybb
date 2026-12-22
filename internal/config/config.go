@@ -63,7 +63,7 @@ func Load(path string) (*Config, error) {
 	cfg.Matrix.ListenHost = "0.0.0.0"
 	cfg.Matrix.ListenPort = 29345
 	cfg.Sync.InitialImport = true
-	cfg.Sync.HistoryPages, cfg.Sync.ForumPages = 5, 1
+	cfg.Sync.HistoryPages = 5
 	cfg.Sync.PrivateMessages = true
 	if err = yaml.Unmarshal([]byte(os.ExpandEnv(string(raw))), cfg); err != nil {
 		return nil, fmt.Errorf("parse configuration: %w", err)

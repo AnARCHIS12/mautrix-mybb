@@ -8,7 +8,7 @@ Privatan Space kun la emblemo de la forumo, kun unu ĉambro por ĉiu forumo vide
 Invitu `@_mybb_bot:via.servilo` al privata konversacio kaj sendu `!mybb login <uzantnomo> <pasvorto>`. La mesaĝo estas forigata kaj la pasvorto ne estas konservata; la seanco jes, ĉifrita.
 
 ## Kio estas legata
-La indekso ĉiuminute; forumo nur kiam ĝia linio ŝanĝiĝas. La unua paĝo de temoj (`sync.forum_pages`) kaj, por nova temo, ĝis kvin paĝoj (`sync.history_pages`). Kunsendaĵoj, enketoj kaj privataj mesaĝoj estas kopiataj (`sync.private_messages: false` malŝaltas ĉi lastajn). La petoj estas apartigitaj je duona sekundo; redaktoj kaj forigoj estas relegataj ĉiun `sync.full_interval` (6 horoj).
+La indekso ĉiuminute; forumo nur kiam ĝia linio ŝanĝiĝas. Unufoje ĉiuj paĝoj de temoj de ĉiu forumo (`sync.forum_pages` limigas ilin), poste nur la unua; por nova temo, ĝis kvin paĝoj (`sync.history_pages`). Kunsendaĵoj, enketoj kaj privataj mesaĝoj estas kopiataj (`sync.private_messages: false` malŝaltas ĉi lastajn). La petoj estas apartigitaj je duona sekundo; redaktoj kaj forigoj estas relegataj ĉiun `sync.full_interval` (6 horoj).
 
 ## Limoj
 - La forigo de tuta temo ne estas rimarkata.

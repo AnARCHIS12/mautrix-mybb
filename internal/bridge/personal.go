@@ -25,6 +25,8 @@ const (
 	spaceKey = "space"
 	// maxSubject is the longest subject MyBB takes.
 	maxSubject = 85
+	// maxForumPages stops a walk through a topic list that would not end.
+	maxForumPages = 500
 	// pace spaces the requests made to a forum we only have a member account on.
 	pace = 500 * time.Millisecond
 )
@@ -241,16 +243,26 @@ func (p *personal) syncForum(ctx context.Context, owner, space string, f forum.F
 	p.mu.Lock()
 	seen := p.marks[key]
 	p.mu.Unlock()
-	if !full && f.Mark != "" && f.Mark == seen {
+	// The older pages of a forum are walked through once; afterwards only the first one.
+	known, err := p.db.MyRoom(ctx, owner, fmt.Sprintf("forum:%d", f.ID))
+	if err != nil {
+		return err
+	}
+	done, err := p.db.Value(ctx, "backfill:"+known)
+	if err != nil {
+		return err
+	}
+	backfill := p.cfg.Sync.InitialImport && (known == "" || done == "")
+	if !full && !backfill && f.Mark != "" && f.Mark == seen {
 		return nil
 	}
 	var room string
 	var threads []forum.WebThread
-	pages := 1
-	if full {
-		pages = max(1, p.cfg.Sync.ForumPages)
+	pages, recent := 1, 0
+	if backfill {
+		pages = cmp.Or(p.cfg.Sync.ForumPages, maxForumPages)
 	}
-	err := p.locked(ctx, owner, func(s *forum.Session) (err error) {
+	err = p.locked(ctx, owner, func(s *forum.Session) (err error) {
 		room, err = p.room(ctx, owner, fmt.Sprintf("forum:%d", f.ID), f.Name, space)
 		return err
 	})
@@ -267,6 +279,9 @@ func (p *personal) syncForum(ctx context.Context, owner, space string, f forum.F
 			if fresh == 0 { // past the last page, or only the pinned threads again
 				pages = page
 			}
+			if page == 1 {
+				recent = len(threads)
+			}
 			return err
 		})
 	}
@@ -274,9 +289,10 @@ func (p *personal) syncForum(ctx context.Context, owner, space string, f forum.F
 		return err
 	}
 	var failed error
-	for _, thread := range slices.Backward(threads) { // oldest activity first
+	for i, thread := range slices.Backward(threads) { // oldest activity first
+		// Only recently active threads are worth reading again while nothing moved.
 		err = p.locked(ctx, owner, func(s *forum.Session) error {
-			return p.syncThread(ctx, s, owner, f.ID, id.RoomID(room), thread, full)
+			return p.syncThread(ctx, s, owner, f.ID, id.RoomID(room), thread, full && i < recent)
 		})
 		if errors.Is(err, forum.ErrLoggedOut) || errors.Is(err, errRelinked) || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
@@ -286,10 +302,18 @@ func (p *personal) syncForum(ctx context.Context, owner, space string, f forum.F
 			failed = err
 		}
 	}
-	if failed == nil {
-		p.mu.Lock()
+	p.mu.Lock()
+	// A thread that never reads must not have the whole topic list walked at every pass.
+	if failed != nil && backfill {
+		p.tries["backfill:"+key]++
+	}
+	given := p.tries["backfill:"+key] >= fileTries
+	if failed == nil || given {
 		p.marks[key] = f.Mark
-		p.mu.Unlock()
+	}
+	p.mu.Unlock()
+	if backfill && (failed == nil || given) {
+		return p.db.SetValue(ctx, "backfill:"+room, "done")
 	}
 	return nil
 }

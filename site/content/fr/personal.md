@@ -8,7 +8,7 @@ Un Space privé portant le logo du forum, avec un salon par forum visible par vo
 Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis envoyez `!mybb login <pseudo> <mot de passe>`. Le message est effacé, le mot de passe n'est pas conservé ; la session l'est, chiffrée.
 
 ## Ce qui est lu
-L'index chaque minute ; un forum seulement quand sa ligne change. La première page des sujets (`sync.forum_pages`) et, pour un sujet nouveau, jusqu'à cinq pages (`sync.history_pages`). Les pièces jointes, les sondages et les messages privés sont copiés (`sync.private_messages: false` écarte ces derniers). Les requêtes sont espacées d'une demi-seconde ; les modifications et suppressions sont relues toutes les `sync.full_interval` (6 heures).
+L'index chaque minute ; un forum seulement quand sa ligne change. Une fois toutes les pages de sujets de chaque forum (`sync.forum_pages` les limite), ensuite la première seulement ; pour un sujet nouveau, jusqu'à cinq pages (`sync.history_pages`). Les pièces jointes, les sondages et les messages privés sont copiés (`sync.private_messages: false` écarte ces derniers). Les requêtes sont espacées d'une demi-seconde ; les modifications et suppressions sont relues toutes les `sync.full_interval` (6 heures).
 
 ## Limites
 - La suppression d'un sujet entier n'est pas détectée.

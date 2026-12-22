@@ -306,6 +306,15 @@ def personal_scenario():
                                          "message": "Réservé [b]aux membres[/b]"})
     tid = sql("SELECT tid FROM mybb_threads WHERE subject='Entre membres'")
 
+    # Short topic lists, so that older threads sit on later pages.
+    for number in range(1, 6):
+        admin.submit("newthread.php?fid=2", {"action": "do_newthread", "subject": f"Ancien {number}",
+                                             "message": f"Vieux message {number}"})
+    compose("exec", "-T", "mybb", "php", "-r",
+            "define('IN_MYBB',1); chdir('/var/www/html'); require './global.php';"
+            "require './inc/functions.php'; $db->update_query('settings', ['value' => '2'], \"name='threadsperpage'\");"
+            "rebuild_settings();", capture_output=True)
+
     dina = Person("dina")
     bot = "@_mybb_bot:matrix.test"
     chat = dina.call("POST", "createRoom", {"invite": [bot], "is_direct": True,
@@ -332,6 +341,9 @@ def personal_scenario():
     first = dina.find(room, "aux membres")
     assert "Entre membres" in first["content"]["body"]
     step("sujet lu par les pages, sans accès à la base")
+    for number in range(1, 6):
+        dina.find(room, f"Vieux message {number}")
+    step("sujets anciens des pages suivantes importés")
 
     thread = {"rel_type": "m.thread", "event_id": first["event_id"]}
     own = dina.send(room, "Dina depuis Matrix", **{"m.relates_to": thread})

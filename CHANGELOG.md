@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Personal mode: existing topics beyond the first page of a forum are imported.
+
 ## 0.5.2
 
 - Personal mode: pictures and files go to the forum as attachments, and attachments come back to Matrix.

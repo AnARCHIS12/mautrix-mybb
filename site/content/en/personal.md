@@ -8,7 +8,7 @@ A private Space with the forum's logo, with one room per forum your account can 
 Invite `@_mybb_bot:your.server` to a private chat, then send `!mybb login <username> <password>`. The message is removed and the password is not kept; the session is, encrypted.
 
 ## What is read
-The index every minute; a forum only when its line changes. The first page of topics (`sync.forum_pages`) and, for a new topic, up to five pages (`sync.history_pages`). Attachments, polls and private messages are copied (`sync.private_messages: false` leaves the latter out). Requests are half a second apart; edits and removals are reread every `sync.full_interval` (6 hours).
+The index every minute; a forum only when its line changes. Once, every page of each forum's topic list (`sync.forum_pages` limits them), then only the first one; for a new topic, up to five pages (`sync.history_pages`). Attachments, polls and private messages are copied (`sync.private_messages: false` leaves the latter out). Requests are half a second apart; edits and removals are reread every `sync.full_interval` (6 hours).
 
 ## Limits
 - The removal of a whole topic is not noticed.
