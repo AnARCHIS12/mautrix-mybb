@@ -1,0 +1,96 @@
+// Package config loads the YAML configuration and the secrets from the environment.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Config struct {
+	Language string `yaml:"language"`
+	MyBB     struct {
+		URL         string `yaml:"url"`
+		DSN         string `yaml:"database_dsn"`
+		Prefix      string `yaml:"table_prefix"`
+		BotUser     string `yaml:"bot_username"`
+		BotPassword string `yaml:"bot_password"`
+	} `yaml:"mybb"`
+	Matrix struct {
+		Homeserver     string   `yaml:"homeserver"`
+		Domain         string   `yaml:"domain"`
+		Registration   string   `yaml:"registration"`
+		ListenHost     string   `yaml:"listen_host"`
+		ListenPort     uint16   `yaml:"listen_port"`
+		AppserviceURL  string   `yaml:"appservice_url"`
+		Federate       bool     `yaml:"federate"`
+		AllowedServers []string `yaml:"allowed_servers"`
+		Invite         []string `yaml:"invite"`
+	} `yaml:"matrix"`
+	Database  string `yaml:"database_url"`
+	SecretKey string `yaml:"secret_key"`
+	Sync      struct {
+		Interval      time.Duration `yaml:"interval"`
+		FullInterval  time.Duration `yaml:"full_interval"`
+		InitialImport bool          `yaml:"initial_import"`
+	} `yaml:"sync"`
+}
+
+// Load reads the file, expanding ${VAR} references so that no secret has to be written in it.
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read configuration: %w", err)
+	}
+	cfg := &Config{Language: "eo"}
+	cfg.MyBB.Prefix = "mybb_"
+	cfg.Matrix.ListenHost = "0.0.0.0"
+	cfg.Matrix.ListenPort = 29345
+	cfg.Sync.Interval = 10 * time.Second
+	cfg.Sync.FullInterval = 5 * time.Minute
+	cfg.Sync.InitialImport = true
+	if err = yaml.Unmarshal([]byte(os.ExpandEnv(string(raw))), cfg); err != nil {
+		return nil, fmt.Errorf("parse configuration: %w", err)
+	}
+	if len(cfg.Matrix.AllowedServers) == 0 {
+		cfg.Matrix.AllowedServers = []string{cfg.Matrix.Domain}
+	}
+	return cfg, cfg.validate()
+}
+
+func (c *Config) validate() error {
+	required := map[string]string{
+		"mybb.url": c.MyBB.URL, "mybb.database_dsn": c.MyBB.DSN,
+		"mybb.bot_username": c.MyBB.BotUser, "mybb.bot_password": c.MyBB.BotPassword,
+		"matrix.homeserver": c.Matrix.Homeserver, "matrix.domain": c.Matrix.Domain,
+		"matrix.registration": c.Matrix.Registration, "database_url": c.Database,
+	}
+	var errs []error
+	for name, value := range required {
+		if value == "" {
+			errs = append(errs, fmt.Errorf("missing setting %s", name))
+		}
+	}
+	if len(c.SecretKey) < 32 {
+		errs = append(errs, errors.New("secret_key must be at least 32 characters"))
+	}
+	if !validPrefix(c.MyBB.Prefix) {
+		errs = append(errs, errors.New("mybb.table_prefix may only contain letters, digits and _"))
+	}
+	if c.Sync.Interval < time.Second || c.Sync.FullInterval < c.Sync.Interval {
+		errs = append(errs, errors.New("sync intervals are too short"))
+	}
+	return errors.Join(errs...)
+}
+
+func validPrefix(prefix string) bool {
+	for _, r := range prefix {
+		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
+}

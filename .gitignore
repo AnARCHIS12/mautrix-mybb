@@ -1,0 +1,8 @@
+test/e2e/run/
+.env
+data/
+config.yaml
+registration.yaml
+!test/e2e/config.yaml
+/mautrix-mybb
+__pycache__/

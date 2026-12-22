@@ -1,0 +1,33 @@
+name: mautrix-mybb
+services:
+  mautrix-mybb:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    # The account that owns data/, so that the registration file stays private and readable.
+    user: "${BRIDGE_UID:-10001}"
+    volumes:
+      - ../data:/data:ro
+    depends_on:
+      bridge-db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  bridge-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bridge
+      POSTGRES_DB: bridge
+      POSTGRES_PASSWORD: ${BRIDGE_DB_PASSWORD:?set BRIDGE_DB_PASSWORD}
+    volumes:
+      - bridge-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bridge"]
+      interval: 3s
+      retries: 30
+volumes:
+  bridge-db:

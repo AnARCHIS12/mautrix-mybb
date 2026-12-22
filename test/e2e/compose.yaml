@@ -1,0 +1,59 @@
+# Throwaway forum and homeserver. Nothing here is meant for production.
+name: mautrix-mybb-e2e
+services:
+  mybb-db:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${E2E_PASSWORD:?}
+      MARIADB_DATABASE: mybb
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 60
+  mybb:
+    image: mybb/mybb:latest
+    environment:
+      PHP_CLI_SERVER_WORKERS: "4"
+    entrypoint: ["sh", "-c", "cp -r /usr/src/mybb-mybb_*/. /var/www/html/ && cd /var/www/html && touch inc/config.php inc/settings.php && exec php -S 0.0.0.0:80"]
+    ports: ["127.0.0.1:18080:80"]
+    volumes:
+      - ./fixtures.php:/fixtures.php:ro
+    depends_on:
+      mybb-db:
+        condition: service_healthy
+  tuwunel:
+    image: ghcr.io/matrix-construct/tuwunel:latest
+    environment:
+      TUWUNEL_SERVER_NAME: matrix.test
+      TUWUNEL_DATABASE_PATH: /var/lib/tuwunel
+      TUWUNEL_ADDRESS: 0.0.0.0
+      TUWUNEL_PORT: "8008"
+      TUWUNEL_ALLOW_REGISTRATION: "true"
+      TUWUNEL_REGISTRATION_TOKEN: ${E2E_PASSWORD}
+      TUWUNEL_ALLOW_FEDERATION: "false"
+      TUWUNEL_APPSERVICE_DIR: /appservices
+    ports: ["127.0.0.1:18008:8008"]
+    volumes:
+      - ./run/appservices:/appservices:ro
+  bridge-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bridge
+      POSTGRES_DB: bridge
+      POSTGRES_PASSWORD: ${E2E_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bridge"]
+      interval: 2s
+      retries: 30
+  bridge:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    user: "${E2E_UID:?}"
+    environment:
+      E2E_PASSWORD: ${E2E_PASSWORD}
+    volumes:
+      - ./run:/data
+    depends_on:
+      bridge-db:
+        condition: service_healthy

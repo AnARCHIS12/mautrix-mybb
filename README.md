@@ -1,0 +1,91 @@
+# mautrix-mybb
+
+<p align="center"><img src="docs/assets/logo.svg" width="96" alt="mautrix-mybb"></p>
+
+Ponto inter MyBB-forumo kaj Matrix-servilo, ambaŭdirekte.
+Nenio estas instalota en la forumo.
+
+![status](docs/assets/status.svg) ![version](docs/assets/version.svg) ![license](docs/assets/license.svg) ![MyBB](docs/assets/compat.svg)
+
+[Français](docs/i18n/README.fr.md) | [English](docs/i18n/README.en.md) | [Español](docs/i18n/README.es.md)
+
+## Rapida komenco
+
+Antaŭe: `mkdir data` ; kreu `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` de almenaŭ 32 signoj). Donu `data/registration.yaml` al via Matrix-servilo (Tuwunel: dosierujo `TUWUNEL_APPSERVICE_DIR` ; Synapse: `app_service_config_files`) kaj restartigu ĝin.
+
+```bash
+cp config.example.yaml data/config.yaml
+```
+
+```bash
+docker build -f docker/Dockerfile -t mautrix-mybb .
+```
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" mautrix-mybb -config /data/config.yaml -generate-registration
+```
+
+```bash
+BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -d
+```
+
+## Funkcioj
+
+| Funkcio | Stato |
+|---|---|
+| Kategorioj kiel Spaces, forumoj kiel salonoj, temoj kiel fadenoj | jes |
+| Fantomaj kontoj kun nomo kaj avataro | jes |
+| Novaj mesaĝoj, ambaŭdirekte | jes |
+| Ŝanĝoj kaj forigoj, ambaŭdirekte | jes, kun la limoj sube |
+| Ligo de propra foruma konto | jes |
+| Kunsendaĵoj kaj dosieroj | ne |
+| Ĉifrado de la salonoj (E2EE) | ne |
+
+## Antaŭkondiĉoj
+
+- MyBB 1.8 kaj konto de la datumbazo nur kun `SELECT`.
+- Foruma konto por la roboto. Metu ĝin en grupon sen prokrasto inter mesaĝoj kaj sen aŭtomata kunfando de sinsekvaj mesaĝoj.
+- PostgreSQL kaj Matrix-servilo kiu akceptas application services.
+- Nur forumoj legeblaj de gastoj estas kopiataj.
+
+## Uzado en Matrix
+
+Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio.
+
+## Agordo
+
+Ĉiuj ŝlosiloj estas klarigitaj en [config.example.yaml](config.example.yaml).
+
+## Limoj
+
+- La konto de la roboto DEVAS esti en grupo listigita en la agordo `postmergeuignore` ; alie la ponto ne startas.
+- Ŝanĝo farita sur la forumo aperas kiel redakto: la antaŭa teksto restas en la historio de Matrix. Se la forumo ŝanĝas mesaĝon skribitan en Matrix, Matrix ne estas ĝisdatigita.
+- Sen ligita konto, la mesaĝo aperas sub la nomo de la roboto.
+- La unua mesaĝo de temo kun respondoj ne estas forigata el Matrix.
+- La legado postulas aliron al la datumbazo de la forumo.
+
+## Arkitekturo
+
+```text
+cmd/mautrix-mybb/   main
+internal/bridge/    Matrix <-> MyBB
+internal/forum/     MyBB (SQL SELECT + HTTP forms)
+internal/store/     PostgreSQL
+internal/format/    MyCode <-> Matrix
+internal/i18n/      eo fr en es
+internal/config/    YAML
+docker/             Dockerfile, compose.yaml
+test/e2e/           MyBB + Tuwunel
+```
+
+## Testoj
+
+`go test ./...` ; la kompleta provo, kun vera MyBB kaj Tuwunel: `test/e2e/run.py`.
+
+## Kontribui
+
+Ŝanĝoj kun testoj, `gofmt`, `go vet`, kaj tradukoj en la kvar lingvoj.
+
+## Permesilo
+
+[AGPL-3.0](LICENSE)

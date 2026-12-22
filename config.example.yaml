@@ -1,0 +1,34 @@
+# Copy to config.yaml. ${NAMES} are read from the environment: keep secrets there.
+language: eo # eo, fr, en, es
+
+mybb:
+  url: "https://forum.example.org"
+  # A database account allowed to SELECT only.
+  database_dsn: "mybb_bridge:${MYBB_DB_PASSWORD}@tcp(mybb-db:3306)/mybb?charset=utf8mb4"
+  table_prefix: "mybb_"
+  # A forum account that relays people who have not linked their own.
+  bot_username: "Matrix"
+  bot_password: "${MYBB_BOT_PASSWORD}"
+
+matrix:
+  homeserver: "https://matrix.example.org"
+  domain: "matrix.example.org"
+  registration: "/data/registration.yaml"
+  listen_host: "0.0.0.0"
+  listen_port: 29345
+  # Address the homeserver uses to reach the bridge.
+  appservice_url: "http://mautrix-mybb:29345"
+  federate: false
+  # Servers whose accounts may write to the forum. Defaults to the domain above.
+  allowed_servers: []
+  # Accounts invited to the root Space when it is created.
+  invite: []
+
+database_url: "postgres://bridge:${BRIDGE_DB_PASSWORD}@bridge-db:5432/bridge"
+# At least 32 random characters. It encrypts the linked forum sessions.
+secret_key: "${BRIDGE_SECRET_KEY}"
+
+sync:
+  interval: 10s      # new posts
+  full_interval: 5m  # edits and removals
+  initial_import: true

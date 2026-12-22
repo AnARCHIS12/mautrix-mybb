@@ -1,0 +1,16 @@
+language: fr
+mybb:
+  url: "http://mybb"
+  database_dsn: "reader:${E2E_PASSWORD}@tcp(mybb-db:3306)/mybb?charset=utf8mb4"
+  bot_username: "Matrix"
+  bot_password: "${E2E_PASSWORD}"
+matrix:
+  homeserver: "http://tuwunel:8008"
+  domain: "matrix.test"
+  registration: "/data/appservices/mybb.yaml"
+  appservice_url: "http://bridge:29345"
+database_url: "postgres://bridge:${E2E_PASSWORD}@bridge-db:5432/bridge"
+secret_key: "${E2E_PASSWORD}${E2E_PASSWORD}"
+sync:
+  interval: 2s
+  full_interval: 4s
