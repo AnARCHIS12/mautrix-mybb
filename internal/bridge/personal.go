@@ -337,25 +337,44 @@ func (p *personal) drop(ctx context.Context, room id.RoomID, known []store.MyPos
 	return nil
 }
 
+// webContent builds a message whose encoded size stays well under the Matrix event limit:
+// escaping can make it several times larger than the text, and an edit carries it twice.
 func webContent(post forum.WebPost, title string) *event.MessageEventContent {
 	body, markup := post.Text, post.HTML
-	// Kept well under the Matrix event limit, an edit carrying the text twice.
-	if len(body)+len(markup) > maxContent {
-		runes := []rune(body)
-		body = string(runes[:min(len(runes), maxContent/8)]) + " […]"
-		markup = ""
-	}
-	if title != "" {
-		body = title + "\n\n" + body
+	for {
+		msg := &event.MessageEventContent{MsgType: event.MsgText, Body: body}
 		if markup != "" {
-			markup = "<h4>" + event.TextToHTML(title) + "</h4>" + markup
+			msg.Format, msg.FormattedBody = event.FormatHTML, markup
+		}
+		if title != "" {
+			msg.Body = title + "\n\n" + msg.Body
+			if markup != "" {
+				msg.FormattedBody = "<h4>" + event.TextToHTML(title) + "</h4>" + markup
+			}
+		}
+		encoded, err := json.Marshal(msg)
+		if err == nil && len(encoded) <= maxContent {
+			return msg
+		}
+		runes := []rune(body)
+		switch {
+		case markup != "":
+			markup = ""
+		case len(runes) > 8: // short enough, halving plus the ellipsis would stop shrinking
+			body = string(runes[:len(runes)/2]) + "…"
+		default:
+			body, title = "…", ""
 		}
 	}
-	msg := &event.MessageEventContent{MsgType: event.MsgText, Body: body}
-	if markup != "" {
-		msg.Format, msg.FormattedBody = event.FormatHTML, markup
+}
+
+// skipTooLarge lets one post the server will never accept not hold back its whole thread.
+func (p *personal) skipTooLarge(err error, pid int64) error {
+	if errors.Is(err, mautrix.MTooLarge) {
+		p.log.Warn("post too large for Matrix, skipped", "pid", pid)
+		return nil
 	}
-	return msg
+	return err
 }
 
 func generation(room id.RoomID, pid int64) string { return fmt.Sprintf("gone:%s:%d", room, pid) }
@@ -434,7 +453,7 @@ func (p *personal) show(ctx context.Context, owner string, fid int64, room id.Ro
 	sent, err := intent.SendMessageEvent(ctx, room, event.EventMessage, msg,
 		mautrix.ReqSendEvent{TransactionID: fmt.Sprintf("my_%s_%d_%s_%t_%s", room, post.ID, post.Hash, first, gone)})
 	if err != nil {
-		return fmt.Errorf("send: %w", err)
+		return p.skipTooLarge(fmt.Errorf("send: %w", err), post.ID)
 	}
 	return p.db.SaveMyPost(ctx, store.MyPost{Owner: owner, ID: post.ID, ThreadID: t.ID, ForumID: fid,
 		EventID: sent.EventID.String(), Hash: post.Hash})
@@ -449,7 +468,7 @@ func (p *personal) amend(ctx context.Context, room id.RoomID, old store.MyPost, 
 	msg.SetEdit(id.EventID(old.EventID))
 	sent, err := intent.SendMessageEvent(ctx, room, event.EventMessage, msg)
 	if err != nil {
-		return fmt.Errorf("send edit: %w", err)
+		return p.skipTooLarge(fmt.Errorf("send edit: %w", err), post.ID)
 	}
 	old.Hash, old.Edits = post.Hash, strings.TrimSpace(old.Edits+" "+sent.EventID.String())
 	return p.db.SaveMyPost(ctx, old)
