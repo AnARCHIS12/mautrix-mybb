@@ -11,6 +11,7 @@ import (
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/appservice"
+	"maunium.net/go/mautrix/id"
 )
 
 const maxAvatar = 2 << 20
@@ -22,7 +23,7 @@ func (b *Bridge) ghost(ctx context.Context, uid int64, postName string) (*appser
 		return nil, fmt.Errorf("register ghost %d: %w", uid, err)
 	}
 	name, avatar := postName, ""
-	if uid != 0 {
+	if uid != 0 && b.reader != nil {
 		user, err := b.reader.User(ctx, uid)
 		if err != nil {
 			return nil, err
@@ -62,29 +63,39 @@ func (b *Bridge) setAvatar(ctx context.Context, intent *appservice.IntentAPI, av
 	if !ok {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	uri, err := b.copyPicture(ctx, intent, target)
 	if err != nil {
 		return err
+	}
+	return intent.SetAvatarURL(ctx, uri)
+}
+
+// copyPicture uploads an image served by the forum, without following redirects.
+func (b *Bridge) copyPicture(ctx context.Context, intent *appservice.IntentAPI, target string) (id.ContentURI, error) {
+	none := id.ContentURI{}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return none, err
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return none, err
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxAvatar+1))
 	if err != nil {
-		return err
+		return none, err
 	}
 	kind := http.DetectContentType(data)
 	if res.StatusCode != http.StatusOK || len(data) > maxAvatar || !strings.HasPrefix(kind, "image/") {
-		return fmt.Errorf("not a usable picture (HTTP %d, %s)", res.StatusCode, kind)
+		return none, fmt.Errorf("not a usable picture (HTTP %d, %s)", res.StatusCode, kind)
 	}
 	uploaded, err := intent.UploadMedia(ctx, mautrix.ReqUploadMedia{ContentBytes: data, ContentType: kind})
 	if err != nil {
-		return err
+		return none, err
 	}
-	return intent.SetAvatarURL(ctx, uploaded.ContentURI)
+	return uploaded.ContentURI, nil
 }

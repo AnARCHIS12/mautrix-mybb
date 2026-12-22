@@ -6,3 +6,4 @@ registration.yaml
 !test/e2e/config.yaml
 /mautrix-mybb
 __pycache__/
+/public/

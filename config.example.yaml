@@ -1,5 +1,8 @@
 # Copy to config.yaml. ${NAMES} are read from the environment: keep secrets there.
 language: eo # eo, fr, en, es
+# mirror: reads the forum database, public rooms for guest-visible forums.
+# personal: no database; each person logs in and gets private rooms (mybb.url is enough).
+mode: mirror
 
 mybb:
   url: "https://forum.example.org"

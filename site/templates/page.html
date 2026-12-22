@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{if eq .Page "index"}}mautrix-mybb{{else}}{{.Title}} · mautrix-mybb{{end}}</title>
+<meta name="description" content="{{.UI.description}}">
+<meta property="og:title" content="mautrix-mybb">
+<meta property="og:description" content="{{.UI.description}}">
+<link rel="icon" href="{{.Root}}static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{.Root}}static/site.css">
+<script src="{{.Root}}static/site.js" defer></script>
+</head>
+<body class="{{if eq .Page "index"}}home{{else}}doc{{end}}">
+<a class="skip" href="#content">{{.UI.skip}}</a>
+<header class="top">
+  <a class="brand" href="{{.Here}}"><img src="{{.Root}}static/logo.svg" width="34" height="34" alt="">mautrix-mybb</a>
+  <div class="tools">
+    <div class="search" role="search">
+      <input type="search" id="q" placeholder="{{.UI.search}}" aria-label="{{.UI.search}}" data-none="{{.UI.none}}" autocomplete="off">
+      <ul id="results" hidden></ul>
+    </div>
+    <details class="lang"><summary>{{.Lang}}</summary><ul>
+      {{range .Others}}<li><a href="{{.URL}}" hreflang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>{{end}}
+    </ul></details>
+    <button type="button" id="theme">{{.UI.theme}}</button>
+    <a href="https://github.com/AnARCHIS12/mautrix-mybb">{{.UI.code}}</a>
+  </div>
+</header>
+{{if eq .Page "index"}}
+<main id="content">
+  <section class="hero">
+    <h1>{{.UI.headline}}</h1>
+    <p>{{.UI.lead}}</p>
+    <p class="actions"><a class="primary" href="install.html">{{.UI.install}}</a><a href="personal.html">{{.UI.account}}</a></p>
+  </section>
+  <section class="bridge" aria-label="{{.UI.bridge}}">
+    <div class="ends"><h2>MyBB</h2><h2>Matrix</h2></div>
+    <ol>
+      <li class="d0"><span>{{.UI.category}}</span><i aria-hidden="true"></i><span>{{.UI.space}}</span></li>
+      <li class="d1"><span>{{.UI.forum}}</span><i aria-hidden="true"></i><span>{{.UI.room}}</span></li>
+      <li class="d2"><span>{{.UI.topic}}</span><i aria-hidden="true"></i><span>{{.UI.thread}}</span></li>
+      <li class="d3"><span>{{.UI.post}}</span><i aria-hidden="true"></i><span>{{.UI.message}}</span></li>
+    </ol>
+    <p>{{.UI.bothways}}</p>
+  </section>
+  <section class="choices">
+    <article><h2>{{.UI.personalTitle}}</h2><p>{{.UI.personalText}}</p><a href="personal.html">{{.UI.personalLink}}</a></article>
+    <article><h2>{{.UI.mirrorTitle}}</h2><p>{{.UI.mirrorText}}</p><a href="mirror.html">{{.UI.mirrorLink}}</a></article>
+  </section>
+  <section class="prose">{{.Body}}</section>
+</main>
+{{else}}
+<div class="layout">
+  <details class="side" open><summary>{{.UI.menu}}</summary><nav>
+    {{range .Nav}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+  </nav></details>
+  <main id="content" class="prose">
+    {{.Body}}
+    <nav class="pager">{{with .Previous}}<a class="previous" href="{{.URL}}">{{$.UI.previous}} : {{.Name}}</a>{{end}}{{with .Next}}<a class="next" href="{{.URL}}">{{$.UI.next}} : {{.Name}}</a>{{end}}</nav>
+  </main>
+  <aside class="toc" data-title="{{.UI.toc}}"></aside>
+</div>
+{{end}}
+<footer><p>mautrix-mybb {{.Version}}. {{.UI.licence}}</p></footer>
+</body>
+</html>

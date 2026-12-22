@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"mautrix-mybb/internal/config"
 	"mautrix-mybb/internal/format"
 	"mautrix-mybb/internal/forum"
 	"mautrix-mybb/internal/store"
@@ -22,21 +22,18 @@ const commandPrefix = "!mybb"
 // loginDelay slows down password guessing through the bot.
 const loginDelay = 10 * time.Second
 
-var loginRe = regexp.MustCompile(`(?i)!mybb login\b`)
-
-// normalise gives detection and parsing the same idea of a space: any Unicode one counts,
-// and invisible format characters do not.
-func normalise(text string) string {
-	visible := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) {
+// squeeze drops every space and invisible character. Looking for the command in this form
+// leaves no way to hide one between two letters, at the price of a few false alarms.
+func squeeze(text string) string {
+	return strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
-	}, text)
-	return strings.Join(strings.Fields(visible), " ")
+	}, text))
 }
 
-func isLogin(text string) bool { return loginRe.MatchString(normalise(text)) }
+func isLogin(text string) bool { return strings.Contains(squeeze(text), commandPrefix+"login") }
 
 // texts are every place a message carries what was typed.
 func texts(msg *event.MessageEventContent) []string {
@@ -51,7 +48,7 @@ func texts(msg *event.MessageEventContent) []string {
 // reply or edit, must never reach the forum.
 func isCommand(msg *event.MessageEventContent) bool {
 	return slices.ContainsFunc(texts(msg), func(text string) bool {
-		fields := strings.Fields(normalise(text))
+		fields := strings.Fields(text)
 		return isLogin(text) || (len(fields) > 0 && strings.EqualFold(fields[0], commandPrefix))
 	})
 }
@@ -147,8 +144,8 @@ func (b *Bridge) login(ctx context.Context, user id.UserID, username, password s
 		err = session.Login(ctx, username, password)
 	}
 	if err == nil {
-		err = b.db.SaveLink(ctx, store.Link{MXID: user.String(), Username: username,
-			Token: b.sealer.seal(session.Token(), user.String())})
+		err = b.keep(ctx, store.Link{MXID: user.String(), Username: username,
+			Token: b.sealer.seal(session.Token(), user.String())}, session.UserID())
 	}
 	if err != nil {
 		var refused *forum.Refusal
@@ -157,6 +154,9 @@ func (b *Bridge) login(ctx context.Context, user id.UserID, username, password s
 		}
 		b.log.Error("login failed", "error", err)
 		return b.tr.T("login_error", "?")
+	}
+	if b.cfg.Mode == config.ModePersonal {
+		return b.tr.T("linked_personal")
 	}
 	return b.tr.T("linked")
 }

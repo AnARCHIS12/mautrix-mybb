@@ -40,6 +40,9 @@ type Session struct {
 	base   *url.URL
 	client *http.Client
 	jar    *cookiejar.Jar
+	// Pace is the least time between two requests, to stay light on someone else's server.
+	Pace time.Duration
+	last time.Time
 }
 
 // NewSession prepares a session. Passing a saved token resumes an earlier login.
@@ -105,6 +108,14 @@ func (s *Session) do(ctx context.Context, method, path string, form url.Values) 
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	if wait := time.Until(s.last.Add(s.Pace)); s.Pace > 0 && wait > 0 {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	s.last = time.Now()
 	res, err := s.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("forum request: %w", err)

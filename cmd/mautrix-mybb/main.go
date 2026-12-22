@@ -74,6 +74,14 @@ func run(ctx context.Context, path string, generate bool, log *slog.Logger) erro
 		return err
 	}
 	defer db.Close()
+	log.Info("bridge started", "mode", cfg.Mode, "forum", cfg.MyBB.URL, "homeserver", cfg.Matrix.Domain)
+	if cfg.Mode == config.ModePersonal {
+		service, err := bridge.New(cfg, as, db, nil, log)
+		if err != nil {
+			return err
+		}
+		return service.RunPersonal(ctx)
+	}
 	reader, err := forum.Open(cfg.MyBB.DSN, cfg.MyBB.Prefix)
 	if err != nil {
 		return err
@@ -83,6 +91,5 @@ func run(ctx context.Context, path string, generate bool, log *slog.Logger) erro
 	if err != nil {
 		return err
 	}
-	log.Info("bridge started", "forum", cfg.MyBB.URL, "homeserver", cfg.Matrix.Domain)
 	return service.Run(ctx)
 }

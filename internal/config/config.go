@@ -10,7 +10,15 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+const (
+	ModeMirror   = "mirror"
+	ModePersonal = "personal"
+)
+
 type Config struct {
+	// Mode is "mirror" (the forum's database, rooms for everyone) or "personal" (each
+	// person logs in and gets private rooms with what their account sees).
+	Mode     string `yaml:"mode"`
 	Language string `yaml:"language"`
 	MyBB     struct {
 		URL         string `yaml:"url"`
@@ -45,7 +53,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read configuration: %w", err)
 	}
-	cfg := &Config{Language: "eo"}
+	cfg := &Config{Language: "eo", Mode: ModeMirror}
 	cfg.MyBB.Prefix = "mybb_"
 	cfg.Matrix.ListenHost = "0.0.0.0"
 	cfg.Matrix.ListenPort = 29345
@@ -69,6 +77,16 @@ func (c *Config) validate() error {
 		"matrix.registration": c.Matrix.Registration, "database_url": c.Database,
 	}
 	var errs []error
+	switch c.Mode {
+	case ModeMirror:
+	case ModePersonal:
+		// No database and no robot account: each person brings their own.
+		delete(required, "mybb.database_dsn")
+		delete(required, "mybb.bot_username")
+		delete(required, "mybb.bot_password")
+	default:
+		errs = append(errs, errors.New(`mode must be "mirror" or "personal"`))
+	}
 	for name, value := range required {
 		if value == "" {
 			errs = append(errs, fmt.Errorf("missing setting %s", name))

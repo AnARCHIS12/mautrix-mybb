@@ -1,6 +1,8 @@
 name: mautrix-mybb
 services:
   mautrix-mybb:
+    image: ghcr.io/anarchis12/mautrix-mybb:latest
+    # "docker compose build" makes the image from these sources instead.
     build:
       context: ..
       dockerfile: docker/Dockerfile

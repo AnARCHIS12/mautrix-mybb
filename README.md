@@ -9,6 +9,10 @@ Nenio estas instalota en la forumo.
 
 [Français](docs/i18n/README.fr.md) | [English](docs/i18n/README.en.md) | [Español](docs/i18n/README.es.md)
 
+**Dokumentaro:** <https://anarchis12.github.io/mautrix-mybb/>
+
+Bildo preta por `amd64` kaj `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
+
 ## Rapida komenco
 
 Antaŭe: `mkdir data` ; kreu `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` de almenaŭ 32 signoj). Donu `data/registration.yaml` al via Matrix-servilo (Tuwunel: dosierujo `TUWUNEL_APPSERVICE_DIR` ; Synapse: `app_service_config_files`) kaj restartigu ĝin.
@@ -18,16 +22,18 @@ cp config.example.yaml data/config.yaml
 ```
 
 ```bash
-docker build -f docker/Dockerfile -t mautrix-mybb .
-```
-
-```bash
-docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" mautrix-mybb -config /data/config.yaml -generate-registration
+docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" ghcr.io/anarchis12/mautrix-mybb:latest -config /data/config.yaml -generate-registration
 ```
 
 ```bash
 BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -d
 ```
+
+## Persona reĝimo
+
+Kun `mode: personal`, neniu aliro al la datumbazo necesas. Ĉiu persono ensalutas per `!mybb login` kaj ricevas privatan Space kun la emblemo de la forumo, enhavantan la forumojn videblajn al sia konto. Nur `mybb.url`, `matrix`, `database_url` kaj `secret_key` estas bezonataj.
+
+Limoj de ĉi tiu reĝimo: nur la unua paĝo de temoj de ĉiu forumo kaj la lasta paĝo de ĉiu temo estas legataj ; forigo de tuta temo ne estas rimarkata ; la forumo povas marki la temojn kiel legitajn ; la legado dependas de la paĝoj de la etoso. La mesaĝoj rezervitaj al membroj estas kopiataj sur vian Matrix-servilon: petu la konsenton de la forumaj administrantoj.
 
 ## Funkcioj
 
@@ -62,12 +68,13 @@ Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uz
 - Ŝanĝo farita sur la forumo aperas kiel redakto: la antaŭa teksto restas en la historio de Matrix. Se la forumo ŝanĝas mesaĝon skribitan en Matrix, Matrix ne estas ĝisdatigita.
 - Sen ligita konto, la mesaĝo aperas sub la nomo de la roboto.
 - La unua mesaĝo de temo kun respondoj ne estas forigata el Matrix.
-- La legado postulas aliron al la datumbazo de la forumo.
+- En spegula reĝimo, la legado postulas aliron al la datumbazo de la forumo.
 
 ## Arkitekturo
 
 ```text
 cmd/mautrix-mybb/   main
+site/               documentation
 internal/bridge/    Matrix <-> MyBB
 internal/forum/     MyBB (SQL SELECT + HTTP forms)
 internal/store/     PostgreSQL

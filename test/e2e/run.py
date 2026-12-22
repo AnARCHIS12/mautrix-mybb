@@ -271,6 +271,120 @@ def scenario():
     step("forum devenu privé : salon retiré de l'espace")
 
 
+def personal_scenario():
+    """No database access: one person, their own account, private rooms."""
+    # A members-only board, as guests see nothing at all.
+    compose("exec", "-T", "mybb", "php", "-r",
+            "define('IN_MYBB',1); chdir('/var/www/html'); require './global.php';"
+            "$db->update_query('usergroups', ['canview' => 0], 'gid=1'); $cache->update_usergroups();",
+            capture_output=True)
+    alice = Browser()
+    alice.login("Alice")
+    admin = Browser()
+    admin.login("admin")
+    admin.submit("newthread.php?fid=2", {"action": "do_newthread", "subject": "Entre membres",
+                                         "message": "Réservé [b]aux membres[/b]"})
+    tid = sql("SELECT tid FROM mybb_threads WHERE subject='Entre membres'")
+
+    dina = Person("dina")
+    bot = "@_mybb_bot:matrix.test"
+    chat = dina.call("POST", "createRoom", {"invite": [bot], "is_direct": True,
+                                            "preset": "trusted_private_chat"})["room_id"]
+    wait("the bot", lambda: bot in dina.call("GET", f"rooms/{chat}/joined_members")["joined"])
+    dina.send(chat, f"!mybb login Alice {PASSWORD}")
+    dina.find(chat, "espace privé", sender=bot)
+
+    joined = {}
+
+    def accept():
+        for room_id in dina.call("GET", "sync?timeout=0").get("rooms", {}).get("invite", {}):
+            dina.join(room_id)
+            joined[dina.name_of(room_id)] = room_id
+        return {"Essai", "My Forum", "Secret"} <= set(joined)
+
+    wait("the private space", accept)
+    room, space = joined["My Forum"], joined["Essai"]
+    assert set(dina.children(space)) >= {room, joined["Secret"]}
+    assert dina.call("GET", f"rooms/{space}/state/m.room.avatar")["url"]
+    assert dina.call("GET", f"rooms/{room}/state/m.room.join_rules")["join_rule"] == "invite"
+    step("mode personnel : espace privé avec logo, salons réservés aux membres compris")
+
+    first = dina.find(room, "aux membres")
+    assert "Entre membres" in first["content"]["body"]
+    step("sujet lu par les pages, sans accès à la base")
+
+    thread = {"rel_type": "m.thread", "event_id": first["event_id"]}
+    own = dina.send(room, "Dina depuis Matrix", **{"m.relates_to": thread})
+    wait("the reply", lambda: sql("SELECT username FROM mybb_posts WHERE message='Dina depuis Matrix'") == "Alice")
+    time.sleep(10)
+    assert sum("Dina depuis Matrix" in e.get("content", {}).get("body", "") for e in dina.messages(room)) == 1
+    step("réponse publiée sous son propre compte, sans écho")
+
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid,
+                                             "subject": "RE", "message": "Réponse du forum"})
+    reply = dina.find(room, "Réponse du forum")
+    assert reply["content"]["m.relates_to"]["event_id"] == first["event_id"]
+    pid = sql("SELECT pid FROM mybb_posts WHERE message='Réponse du forum'")
+    admin.submit(f"editpost.php?pid={pid}", {"action": "do_editpost", "pid": pid,
+                                             "subject": "RE", "message": "Réponse corrigée"})
+    dina.find(room, "Réponse corrigée")
+    admin.submit(f"editpost.php?pid={pid}", {"action": "deletepost", "pid": pid, "delete": "1"})
+    wait("the redaction", lambda: all(
+        e.get("content", {}).get("body") != "Réponse du forum"
+        for e in dina.messages(room) if e["event_id"] == reply["event_id"]))
+    step("réponse, modification et suppression du forum reportées")
+
+    dina.send(room, "* Dina corrige", **{
+        "m.new_content": {"msgtype": "m.text", "body": "Dina corrige"},
+        "m.relates_to": {"rel_type": "m.replace", "event_id": own}})
+    wait("the edit", lambda: sql("SELECT COUNT(*) FROM mybb_posts WHERE message='Dina corrige'") == "1")
+    dina.redact(room, own)
+    wait("the removal", lambda: sql(
+        "SELECT COUNT(*) FROM mybb_posts WHERE message='Dina corrige' AND visible=1") == "0")
+    dina.send(room, "!topic Sujet de Dina\nOuvert en mode personnel")
+    wait("the topic", lambda: sql("SELECT COUNT(*) FROM mybb_threads WHERE subject='Sujet de Dina'") == "1")
+    step("modification, suppression et nouveau sujet depuis Matrix")
+
+    first_of_two = dina.send(room, "Premier de deux", **{"m.relates_to": thread})
+    wait("first", lambda: sql("SELECT COUNT(*) FROM mybb_posts WHERE message='Premier de deux'") == "1")
+    dina.send(room, "Second de deux", **{"m.relates_to": thread})
+    wait("merge", lambda: sql("SELECT COUNT(*) FROM mybb_posts WHERE message LIKE '%Second de deux%'") == "1")
+    time.sleep(5)
+    dina.redact(room, first_of_two)
+    dina.find(room, "en réunit plusieurs", sender=bot)
+    assert sql("SELECT visible FROM mybb_posts WHERE message LIKE '%Second de deux%'") == "1"
+    step("messages fusionnés par MyBB : la suppression n'emporte pas le second")
+
+    dina.send(chat, "!mybb logout")
+    time.sleep(11)
+    dina.send(chat, f"!mybb login admin {PASSWORD}")
+
+    def another():
+        rooms = []
+        for room_id in dina.call("GET", "sync?timeout=0").get("rooms", {}).get("invite", {}):
+            dina.join(room_id)
+            rooms.append(dina.name_of(room_id))
+        return "My Forum" in rooms
+
+    wait("new rooms for the other account", another)
+    step("autre compte du forum : nouveaux salons, rien de l'ancien n'est réutilisé")
+
+    eve = Person("eve")
+    try:
+        eve.join(room)
+    except AssertionError:
+        step("une autre personne ne peut pas entrer dans le salon")
+    else:
+        raise AssertionError("a stranger joined a private room")
+
+
+def switch_to_personal():
+    config = (RUN / "config.yaml").read_text()
+    (RUN / "config.yaml").write_text("mode: personal\n" + config.replace("@bridge-db:5432/bridge", "@bridge-db:5432/personal"))
+    compose("exec", "-T", "bridge-db", "createdb", "-U", "bridge", "personal", capture_output=True)
+    compose("restart", "bridge", capture_output=True)
+
+
 def main():
     shutil.rmtree(RUN, ignore_errors=True)
     (RUN / "appservices").mkdir(parents=True)
@@ -284,6 +398,9 @@ def main():
         install_forum()
         compose("up", "-d", "bridge", capture_output=True)
         scenario()
+        sql("UPDATE mybb_forums SET password='' WHERE fid=2")
+        switch_to_personal()
+        personal_scenario()
         print("✓ tout passe")
     except (AssertionError, subprocess.CalledProcessError) as error:
         print(f"✕ {error}", file=sys.stderr)

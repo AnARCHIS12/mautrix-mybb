@@ -9,6 +9,10 @@ Nothing to install on the forum.
 
 [Esperanto](../../README.md) | [Français](README.fr.md) | [Español](README.es.md)
 
+**Documentation:** <https://anarchis12.github.io/mautrix-mybb/en/>
+
+Ready image for `amd64` and `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
+
 ## Quickstart
 
 First: `mkdir data`; create `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` of at least 32 characters). Give `data/registration.yaml` to your homeserver (Tuwunel: `TUWUNEL_APPSERVICE_DIR` folder; Synapse: `app_service_config_files`) and restart it.
@@ -18,16 +22,18 @@ cp config.example.yaml data/config.yaml
 ```
 
 ```bash
-docker build -f docker/Dockerfile -t mautrix-mybb .
-```
-
-```bash
-docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" mautrix-mybb -config /data/config.yaml -generate-registration
+docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" ghcr.io/anarchis12/mautrix-mybb:latest -config /data/config.yaml -generate-registration
 ```
 
 ```bash
 BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -d
 ```
+
+## Personal mode
+
+With `mode: personal`, no database access is needed. Each person logs in with `!mybb login` and gets a private Space with the forum's logo, holding the forums their account can see. Only `mybb.url`, `matrix`, `database_url` and `secret_key` are required.
+
+Limits of this mode: only the first page of topics of each forum and the last page of each topic are read; the removal of a whole topic is not noticed; the forum may mark topics as read; reading depends on the theme's pages. Members-only messages are copied to your homeserver: ask the forum administrators for their agreement.
 
 ## Features
 
@@ -62,12 +68,13 @@ Every setting is explained in [config.example.yaml](../../config.example.yaml).
 - A forum edit arrives as a Matrix edit: the previous text stays in Matrix history. If the forum changes a message written in Matrix, Matrix is not updated.
 - Without a linked account, the message appears under the robot's name.
 - The first message of a topic with replies is not deleted from Matrix.
-- Reading requires access to the forum database.
+- In mirror mode, reading requires access to the forum database.
 
 ## Architecture
 
 ```text
 cmd/mautrix-mybb/   main
+site/               documentation
 internal/bridge/    Matrix <-> MyBB
 internal/forum/     MyBB (SQL SELECT + HTTP forms)
 internal/store/     PostgreSQL

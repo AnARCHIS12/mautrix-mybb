@@ -32,7 +32,15 @@ CREATE TABLE IF NOT EXISTS queue (
 	attempts int NOT NULL DEFAULT 0, next_try timestamptz NOT NULL DEFAULT now(),
 	done boolean NOT NULL DEFAULT false, last_error text NOT NULL DEFAULT '');
 ALTER TABLE queue ADD COLUMN IF NOT EXISTS room text NOT NULL DEFAULT '';
-CREATE TABLE IF NOT EXISTS state (key text PRIMARY KEY, value text NOT NULL);`
+CREATE TABLE IF NOT EXISTS state (key text PRIMARY KEY, value text NOT NULL);
+CREATE TABLE IF NOT EXISTS my_rooms (
+	owner text NOT NULL, key text NOT NULL, room_id text NOT NULL UNIQUE, PRIMARY KEY (owner, key));
+CREATE TABLE IF NOT EXISTS my_posts (
+	owner text NOT NULL, pid bigint NOT NULL, tid bigint NOT NULL, fid bigint NOT NULL, event_id text NOT NULL,
+	hash text NOT NULL, from_matrix boolean NOT NULL, edits text NOT NULL DEFAULT '', merged boolean NOT NULL DEFAULT false,
+	PRIMARY KEY (owner, pid));
+CREATE TABLE IF NOT EXISTS my_threads (
+	owner text NOT NULL, tid bigint NOT NULL, mark text NOT NULL, PRIMARY KEY (owner, tid));`
 
 // Post origins.
 const (
@@ -220,6 +228,11 @@ func (s *Store) NextJob(ctx context.Context) (*Job, error) {
 // Finish closes a job and drops the event content, keeping only the error if there was one.
 func (s *Store) Finish(ctx context.Context, seq int64, failure string) error {
 	return s.exec(ctx, `UPDATE queue SET done=true, event='{}', last_error=$2 WHERE seq=$1`, seq, failure)
+}
+
+// Claim marks a job as started, for writes that must never be attempted twice.
+func (s *Store) Claim(ctx context.Context, seq int64) error {
+	return s.exec(ctx, `UPDATE queue SET attempts=attempts+1 WHERE seq=$1`, seq)
 }
 
 func (s *Store) Retry(ctx context.Context, seq int64, delay time.Duration, failure string) error {

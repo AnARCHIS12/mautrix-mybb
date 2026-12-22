@@ -9,6 +9,10 @@ Nada que instalar en el foro.
 
 [Esperanto](../../README.md) | [Français](README.fr.md) | [English](README.en.md)
 
+**Documentación:** <https://anarchis12.github.io/mautrix-mybb/es/>
+
+Imagen lista para `amd64` y `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
+
 ## Inicio rápido
 
 Antes: `mkdir data`; cree `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` de al menos 32 caracteres). Entregue `data/registration.yaml` a su servidor Matrix (Tuwunel: carpeta `TUWUNEL_APPSERVICE_DIR`; Synapse: `app_service_config_files`) y reinícielo.
@@ -18,16 +22,18 @@ cp config.example.yaml data/config.yaml
 ```
 
 ```bash
-docker build -f docker/Dockerfile -t mautrix-mybb .
-```
-
-```bash
-docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" mautrix-mybb -config /data/config.yaml -generate-registration
+docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" ghcr.io/anarchis12/mautrix-mybb:latest -config /data/config.yaml -generate-registration
 ```
 
 ```bash
 BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -d
 ```
+
+## Modo personal
+
+Con `mode: personal` no hace falta acceso a la base de datos. Cada persona se conecta con `!mybb login` y recibe un Space privado con el logotipo del foro, con los foros que ve su cuenta. Solo se necesitan `mybb.url`, `matrix`, `database_url` y `secret_key`.
+
+Límites de este modo: solo se leen la primera página de temas de cada foro y la última página de cada tema; no se detecta el borrado de un tema entero; el foro puede marcar los temas como leídos; la lectura depende de las páginas del tema visual. Los mensajes reservados a miembros se copian en su servidor Matrix: pida el acuerdo de la administración del foro.
 
 ## Funciones
 
@@ -62,12 +68,13 @@ Cada ajuste está explicado en [config.example.yaml](../../config.example.yaml).
 - Un cambio en el foro llega como edición: el texto anterior queda en el historial de Matrix. Si el foro cambia un mensaje escrito en Matrix, Matrix no se actualiza.
 - Sin cuenta vinculada, el mensaje aparece con el nombre del robot.
 - El primer mensaje de un tema con respuestas no se borra desde Matrix.
-- La lectura exige acceso a la base de datos del foro.
+- En modo espejo, la lectura exige acceso a la base de datos del foro.
 
 ## Arquitectura
 
 ```text
 cmd/mautrix-mybb/   main
+site/               documentation
 internal/bridge/    Matrix <-> MyBB
 internal/forum/     MyBB (SQL SELECT + HTTP forms)
 internal/store/     PostgreSQL

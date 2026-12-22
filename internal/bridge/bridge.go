@@ -37,6 +37,8 @@ type Bridge struct {
 	bot      *forum.Session
 	lastFull time.Time
 	wake     chan struct{}
+	// keep stores a freshly linked account.
+	keep func(ctx context.Context, link store.Link, forumUID int64) error
 	// lastLogin is only touched by the event loop, which handles one event at a time.
 	lastLogin map[id.UserID]time.Time
 }
@@ -46,8 +48,10 @@ func New(cfg *config.Config, as *appservice.AppService, db *store.Store, reader 
 	if err != nil {
 		return nil, err
 	}
-	return &Bridge{cfg: cfg, log: log, as: as, db: db, reader: reader, sealer: seal,
-		tr: i18n.New(cfg.Language), wake: make(chan struct{}, 1), lastLogin: map[id.UserID]time.Time{}}, nil
+	b := &Bridge{cfg: cfg, log: log, as: as, db: db, reader: reader, sealer: seal,
+		tr: i18n.New(cfg.Language), wake: make(chan struct{}, 1), lastLogin: map[id.UserID]time.Time{}}
+	b.keep = func(ctx context.Context, link store.Link, _ int64) error { return db.SaveLink(ctx, link) }
+	return b, nil
 }
 
 // Run serves the appservice and synchronises until the context ends.
