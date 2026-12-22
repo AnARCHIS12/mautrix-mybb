@@ -14,6 +14,7 @@ func TestNothingLikeALoginReachesTheForum(t *testing.T) {
 	edit.NewContent = message("!mybb login a b")
 	for _, msg := range []*event.MessageEventContent{
 		message("!mybb login a b"), message("!MyBB Login a b"), message("!mybb\nlogin a b"),
+		message("!mybb\u00a0login a b"), message("x !mybb\u3000login a b"), message("!my\u200bbb login a b"),
 		message("voici : !mybb login a b"), message("!mybb help"), reply, edit,
 	} {
 		if !isCommand(msg) {

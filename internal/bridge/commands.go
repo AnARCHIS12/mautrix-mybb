@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -21,7 +22,21 @@ const commandPrefix = "!mybb"
 // loginDelay slows down password guessing through the bot.
 const loginDelay = 10 * time.Second
 
-var loginRe = regexp.MustCompile(`(?i)!mybb\s+login\b`)
+var loginRe = regexp.MustCompile(`(?i)!mybb login\b`)
+
+// normalise gives detection and parsing the same idea of a space: any Unicode one counts,
+// and invisible format characters do not.
+func normalise(text string) string {
+	visible := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(visible), " ")
+}
+
+func isLogin(text string) bool { return loginRe.MatchString(normalise(text)) }
 
 // texts are every place a message carries what was typed.
 func texts(msg *event.MessageEventContent) []string {
@@ -36,8 +51,8 @@ func texts(msg *event.MessageEventContent) []string {
 // reply or edit, must never reach the forum.
 func isCommand(msg *event.MessageEventContent) bool {
 	return slices.ContainsFunc(texts(msg), func(text string) bool {
-		fields := strings.Fields(text)
-		return loginRe.MatchString(text) || (len(fields) > 0 && strings.EqualFold(fields[0], commandPrefix))
+		fields := strings.Fields(normalise(text))
+		return isLogin(text) || (len(fields) > 0 && strings.EqualFold(fields[0], commandPrefix))
 	})
 }
 
@@ -74,7 +89,7 @@ func (b *Bridge) command(ctx context.Context, evt *event.Event) {
 		verb = strings.ToLower(fields[1])
 	}
 	// A password must not stay in the history, wherever it was typed.
-	if slices.ContainsFunc(texts(msg), loginRe.MatchString) {
+	if slices.ContainsFunc(texts(msg), isLogin) {
 		if _, err := b.as.BotIntent().RedactEvent(ctx, evt.RoomID, evt.ID); err != nil {
 			b.log.Warn("login message not redacted", "room", evt.RoomID, "error", err)
 			b.notice(ctx, evt.RoomID, "", b.tr.T("not_redacted"))

@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -188,6 +190,12 @@ func (s *Store) SaveLink(ctx context.Context, l Link) error {
 
 func (s *Store) DeleteLink(ctx context.Context, mxid string) error {
 	return s.exec(ctx, `DELETE FROM links WHERE mxid=$1`, mxid)
+}
+
+// Rejected reports an error due to the data itself (SQLSTATE class 22), which no retry fixes.
+func Rejected(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && strings.HasPrefix(pg.Code, "22")
 }
 
 // Enqueue records a Matrix event once, however many times the homeserver delivers it.

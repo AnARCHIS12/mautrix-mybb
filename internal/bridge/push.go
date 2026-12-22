@@ -53,6 +53,8 @@ func (b *Bridge) receive(ctx context.Context, evt *event.Event) {
 		}
 	} else {
 		job.Message = evt.Content.AsMessage()
+		withoutNUL(job.Message)
+		withoutNUL(job.Message.NewContent)
 		if isCommand(job.Message) {
 			b.command(ctx, evt)
 			return
@@ -60,6 +62,9 @@ func (b *Bridge) receive(ctx context.Context, evt *event.Event) {
 		if job.Message.MsgType == event.MsgNotice {
 			return
 		}
+	}
+	if evt.Type == event.EventRedaction && job.Redacts == "" {
+		return
 	}
 	data, err := json.Marshal(job)
 	if err != nil {
@@ -82,6 +87,10 @@ func (b *Bridge) enqueue(ctx context.Context, evt *event.Event, data []byte) {
 		if err == nil {
 			break
 		}
+		if store.Rejected(err) { // retrying data PostgreSQL refuses would block every later event
+			b.log.Error("Matrix event dropped", "event", evt.ID, "error", err)
+			return
+		}
 		b.log.Error("Matrix event not stored, retrying", "event", evt.ID, "error", err)
 		select {
 		case <-ctx.Done():
@@ -92,6 +101,14 @@ func (b *Bridge) enqueue(ctx context.Context, evt *event.Event, data []byte) {
 	select {
 	case b.wake <- struct{}{}:
 	default:
+	}
+}
+
+// withoutNUL removes the one character PostgreSQL cannot keep in JSON.
+func withoutNUL(msg *event.MessageEventContent) {
+	if msg != nil {
+		msg.Body = strings.ReplaceAll(msg.Body, "\x00", "")
+		msg.FormattedBody = strings.ReplaceAll(msg.FormattedBody, "\x00", "")
 	}
 }
 
@@ -123,7 +140,7 @@ func (b *Bridge) step(ctx context.Context) bool {
 	}
 	var q queued
 	if err = json.Unmarshal(job.Event, &q); err == nil {
-		err = b.deliver(ctx, q)
+		err = b.safeDeliver(ctx, q)
 	}
 	switch {
 	case err == nil:
@@ -137,6 +154,17 @@ func (b *Bridge) step(ctx context.Context) bool {
 		b.log.Error("queue not updated", "error", err)
 	}
 	return err == nil
+}
+
+// safeDeliver turns a crash into a failed job, so that one event cannot stop the bridge
+// again at every restart.
+func (b *Bridge) safeDeliver(ctx context.Context, q queued) (err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			err = fmt.Errorf("delivery crashed: %v", cause)
+		}
+	}()
+	return b.deliver(ctx, q)
 }
 
 // failed retries temporary problems (network, flood control) and reports the final failure.
@@ -237,6 +265,9 @@ func (b *Bridge) signed(ctx context.Context, q queued, viaBot bool, text string)
 func (b *Bridge) deliver(ctx context.Context, q queued) error {
 	if q.Redacts != "" {
 		return b.deliverRemoval(ctx, q)
+	}
+	if q.Message == nil {
+		return nil
 	}
 	if target := q.Message.RelatesTo.GetReplaceID(); target != "" {
 		return b.deliverEdit(ctx, q, target)
