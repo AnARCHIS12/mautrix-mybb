@@ -366,6 +366,13 @@ def personal_scenario():
         for e in dina.messages(room) if e["event_id"] == reply["event_id"]))
     step("réponse, modification et suppression du forum reportées")
 
+    compose("restart", "bridge", capture_output=True)
+    time.sleep(5)
+    admin.submit(f"newreply.php?tid={tid}", {"action": "do_newreply", "tid": tid,
+                                             "subject": "RE", "message": "Après redémarrage"})
+    dina.find(room, "Après redémarrage")
+    step("après redémarrage, un auteur déjà présent écrit encore")
+
     dina.send(room, "* Dina corrige", **{
         "m.new_content": {"msgtype": "m.text", "body": "Dina corrige"},
         "m.relates_to": {"rel_type": "m.replace", "event_id": own}})

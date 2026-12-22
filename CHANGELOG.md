@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Personal mode: after a restart, posts of an author already in a room are no longer lost on Tuwunel.
+
 ## 0.5.3
 
 - Personal mode: existing topics beyond the first page of a forum are imported.

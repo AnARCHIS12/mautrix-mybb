@@ -62,7 +62,7 @@ func (p *personal) showPM(ctx context.Context, s *forum.Session, owner, space st
 	if err != nil {
 		return err
 	}
-	if err = p.as.BotIntent().EnsureInvited(ctx, id.RoomID(room), intent.UserID); err != nil {
+	if err = p.invite(ctx, id.RoomID(room), intent.UserID); err != nil {
 		return fmt.Errorf("invite sender: %w", err)
 	}
 	if err = intent.EnsureJoined(ctx, id.RoomID(room)); err != nil {

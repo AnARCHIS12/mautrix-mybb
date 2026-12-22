@@ -523,6 +523,17 @@ func (p *personal) root(ctx context.Context, owner string, tid int64) (id.EventI
 	return id.EventID(known[0].EventID), nil
 }
 
+// invite lets a ghost into a room. After a restart the bridge no longer knows who is already
+// there, and some homeservers refuse to invite a member: joining is what tells.
+func (p *personal) invite(ctx context.Context, room id.RoomID, user id.UserID) error {
+	err := p.as.BotIntent().EnsureInvited(ctx, room, user)
+	if errors.Is(err, mautrix.MForbidden) {
+		p.log.Debug("invitation refused, trying to join", "room", room, "error", err)
+		return nil
+	}
+	return err
+}
+
 func (p *personal) show(ctx context.Context, owner string, fid int64, room id.RoomID, t forum.WebThread, post forum.WebPost, first bool) error {
 	root, err := p.root(ctx, owner, t.ID)
 	if err != nil {
@@ -540,7 +551,7 @@ func (p *personal) show(ctx context.Context, owner string, fid int64, room id.Ro
 	if err != nil {
 		return err
 	}
-	if err = p.as.BotIntent().EnsureInvited(ctx, room, intent.UserID); err != nil {
+	if err = p.invite(ctx, room, intent.UserID); err != nil {
 		return fmt.Errorf("invite author: %w", err)
 	}
 	if err = intent.EnsureJoined(ctx, room); err != nil {
