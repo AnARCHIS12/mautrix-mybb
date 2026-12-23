@@ -2,20 +2,20 @@
 
 <p align="center"><img src="docs/assets/logo.svg" width="96" alt="mautrix-mybb"></p>
 
-Ponto inter MyBB-forumo kaj Matrix-servilo, ambaŭdirekte.
-Nenio estas instalota en la forumo.
+Two-way bridge between a MyBB forum and a Matrix homeserver.
+Nothing to install on the forum.
 
 ![status](docs/assets/status.svg) ![version](docs/assets/version.svg) ![license](docs/assets/license.svg) ![MyBB](docs/assets/compat.svg)
 
-[Français](docs/i18n/README.fr.md) | [English](docs/i18n/README.en.md) | [Español](docs/i18n/README.es.md)
+[Français](docs/i18n/README.fr.md) | [Español](docs/i18n/README.es.md) | [Esperanto](docs/i18n/README.eo.md)
 
-**Dokumentaro:** <https://anarchis12.github.io/mautrix-mybb/>
+**Documentation:** <https://anarchis12.github.io/mautrix-mybb/en/>
 
-Bildo preta por `amd64` kaj `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
+Ready image for `amd64` and `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
 
-## Rapida komenco
+## Quickstart
 
-Antaŭe: `mkdir data` ; kreu `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` de almenaŭ 32 signoj). Donu `data/registration.yaml` al via Matrix-servilo (Tuwunel: dosierujo `TUWUNEL_APPSERVICE_DIR` ; Synapse: `app_service_config_files`) kaj restartigu ĝin.
+First: `mkdir data`; create `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` of at least 32 characters). Give `data/registration.yaml` to your homeserver (Tuwunel: `TUWUNEL_APPSERVICE_DIR` folder; Synapse: `app_service_config_files`) and restart it.
 
 ```bash
 cp config.example.yaml data/config.yaml
@@ -29,49 +29,49 @@ docker run --rm --user "$(id -u):$(id -g)" --env-file .env -v "$PWD/data:/data" 
 BRIDGE_UID="$(id -u)" docker compose -f docker/compose.yaml --env-file .env up -d
 ```
 
-## Persona reĝimo
+## Personal mode
 
-Kun `mode: personal`, neniu aliro al la datumbazo necesas. Ĉiu persono ensalutas per `!mybb login` kaj ricevas privatan Space kun la emblemo de la forumo, enhavantan la forumojn videblajn al sia konto. Nur `mybb.url`, `matrix`, `database_url` kaj `secret_key` estas bezonataj.
+With `mode: personal`, no database access is needed. Each person logs in with `!mybb login` and gets a private Space with the forum's logo, holding the forums their account can see. Only `mybb.url`, `matrix`, `database_url` and `secret_key` are required.
 
-Limoj de ĉi tiu reĝimo: reagoj ne ekzistas en MyBB; la forigo de tuta temo ne estas rimarkata; la forumo povas marki temojn kiel legitajn; la legado dependas de la paĝoj de la etoso. Mesaĝoj privataj aŭ rezervitaj al membroj estas kopiataj sur vian servilon: petu la konsenton de la administrantoj de la forumo.
+Limits of this mode: MyBB has no reactions; the removal of a whole topic is not noticed; the forum may mark topics as read; reading depends on the theme's pages. Private and members-only messages are copied to your homeserver: ask the forum administrators for their agreement.
 
-## Funkcioj
+## Features
 
-| Funkcio | Stato |
+| Feature | State |
 |---|---|
-| Kategorioj kiel Spaces, forumoj kiel salonoj, temoj kiel fadenoj | jes |
-| Fantomaj kontoj kun nomo kaj avataro | jes |
-| Novaj mesaĝoj, ambaŭdirekte | jes |
-| Ŝanĝoj kaj forigoj, ambaŭdirekte | jes, kun la limoj sube |
-| Ligo de propra foruma konto | jes |
-| Kunsendaĵoj kaj dosieroj | en persona reĝimo |
-| Privataj mesaĝoj, enketoj, serĉo | en persona reĝimo |
-| Ĉifrado de la salonoj (E2EE) | ne |
+| Categories as Spaces, forums as rooms, topics as threads | yes |
+| Ghost accounts with name and avatar | yes |
+| New messages, both ways | yes |
+| Edits and deletions, both ways | yes, with the limits below |
+| Linking your own forum account | yes |
+| Attachments and files | in personal mode |
+| Private messages, polls, search | in personal mode |
+| Room encryption (E2EE) | no |
 
-## Antaŭkondiĉoj
+## Requirements
 
-- MyBB 1.8 kaj konto de la datumbazo nur kun `SELECT`.
-- Foruma konto por la roboto. Metu ĝin en grupon sen prokrasto inter mesaĝoj kaj sen aŭtomata kunfando de sinsekvaj mesaĝoj.
-- PostgreSQL kaj Matrix-servilo kiu akceptas application services.
-- Nur forumoj legeblaj de gastoj estas kopiataj.
+- MyBB 1.8 and a database account limited to `SELECT`.
+- A forum account for the relay robot. Put it in a group without posting delay and without automatic merging of consecutive posts.
+- PostgreSQL and a homeserver that accepts application services.
+- Only forums readable by guests are copied.
 
-## Uzado en Matrix
+## Using it from Matrix
 
-Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio. En persona reĝimo, simpla mesaĝo malfermas temon (unua linio: titolo).
+Invite `@_mybb_bot:your.server` to a private chat, then `!mybb login <username> <password>`. The password is not kept; the session is, encrypted. The root Space is `#_mybb_forum:your.server`. Reply in a topic's thread; for a new topic write `!topic <title>` and the text on the next line. In personal mode, a plain message opens a topic (first line: title).
 
-## Agordo
+## Configuration
 
-Ĉiuj ŝlosiloj estas klarigitaj en [config.example.yaml](config.example.yaml).
+Every setting is explained in [config.example.yaml](config.example.yaml).
 
-## Limoj
+## Limitations
 
-- La konto de la roboto DEVAS esti en grupo listigita en la agordo `postmergeuignore` ; alie la ponto ne startas.
-- Ŝanĝo farita sur la forumo aperas kiel redakto: la antaŭa teksto restas en la historio de Matrix. Se la forumo ŝanĝas mesaĝon skribitan en Matrix, Matrix ne estas ĝisdatigita.
-- Sen ligita konto, la mesaĝo aperas sub la nomo de la roboto.
-- La unua mesaĝo de temo kun respondoj ne estas forigata el Matrix.
-- En spegula reĝimo, la legado postulas aliron al la datumbazo de la forumo.
+- The robot account MUST belong to a group listed in the `postmergeuignore` setting; otherwise the bridge does not start.
+- A forum edit arrives as a Matrix edit: the previous text stays in Matrix history. If the forum changes a message written in Matrix, Matrix is not updated.
+- Without a linked account, the message appears under the robot's name.
+- The first message of a topic with replies is not deleted from Matrix.
+- In mirror mode, reading requires access to the forum database.
 
-## Arkitekturo
+## Architecture
 
 ```text
 cmd/mautrix-mybb/   main
@@ -86,14 +86,14 @@ docker/             Dockerfile, compose.yaml
 test/e2e/           MyBB + Tuwunel
 ```
 
-## Testoj
+## Tests
 
-`go test ./...` ; la kompleta provo, kun vera MyBB kaj Tuwunel: `test/e2e/run.py`.
+`go test ./...`; the full run, with a real MyBB and Tuwunel: `test/e2e/run.py`.
 
-## Kontribui
+## Contributing
 
-Ŝanĝoj kun testoj, `gofmt`, `go vet`, kaj tradukoj en la kvar lingvoj.
+Changes come with tests, `gofmt`, `go vet`, and translations in all four languages.
 
-## Permesilo
+## License
 
 [AGPL-3.0](LICENSE)
