@@ -31,6 +31,9 @@ func unasked(body string, flat bool) bool {
 // answered is the post a reply is about: the one shown by that message, by a message the forum
 // joined to it, or the first one of the topic whose poll was answered.
 func (p *personal) answered(ctx context.Context, owner string, event id.EventID) (*store.MyPost, error) {
+	if event == "" {
+		return nil, nil
+	}
 	post, err := p.postByEvent(ctx, owner, event)
 	if err != nil || post != nil {
 		return post, err

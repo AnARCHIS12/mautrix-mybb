@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.8
+
+- Personal mode: `!vote` written on its own, without replying to a topic, is now refused instead of looking for a topic to vote in.
+
 ## 0.5.7
 
 - New setting `matrix.flat_replies`: replies of a topic are shown in the room itself, as replies to its first message, instead of being hidden in a thread. Off by default; messages already copied stay where they are. With it, a new topic must be asked with `!topic`, so that a forgotten "reply" publishes nothing.

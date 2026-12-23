@@ -1,6 +1,9 @@
 package bridge
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestUnder(t *testing.T) {
 	threaded := under("$root", false)
@@ -28,5 +31,13 @@ func TestUnasked(t *testing.T) {
 		if got := unasked(c.body, c.flat); got != c.want {
 			t.Errorf("unasked(%q, %v) = %v", c.body, c.flat, got)
 		}
+	}
+}
+
+// A command on its own answers nothing: no empty event may be looked up in the database.
+func TestAnsweredNothing(t *testing.T) {
+	post, err := (&personal{}).answered(context.Background(), "@a:example.org", "")
+	if post != nil || err != nil {
+		t.Fatalf("answered nothing = %+v, %v", post, err)
 	}
 }
