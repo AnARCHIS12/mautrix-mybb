@@ -13,6 +13,23 @@ Nenio estas instalota en la forumo.
 
 Bildo preta por `amd64` kaj `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
 
+```mermaid
+flowchart LR
+    subgraph MyBB
+        f["Forumo"]
+        t["Temo"]
+        p["Afiŝo"]
+    end
+    subgraph Matrix
+        r["Salono"]
+        th["Fadeno"]
+        m["Mesaĝo"]
+    end
+    f <--> r
+    t <--> th
+    p <--> m
+```
+
 ## Rapida komenco
 
 Antaŭe: `mkdir data` ; kreu `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` de almenaŭ 32 signoj). Donu `data/registration.yaml` al via Matrix-servilo (Tuwunel: dosierujo `TUWUNEL_APPSERVICE_DIR` ; Synapse: `app_service_config_files`) kaj restartigu ĝin.
@@ -66,7 +83,7 @@ Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uz
 ## Limoj
 
 - La konto de la roboto DEVAS esti en grupo listigita en la agordo `postmergeuignore` ; alie la ponto ne startas.
-- Ŝanĝo farita sur la forumo aperas kiel redakto: la antaŭa teksto restas en la historio de Matrix. Se la forumo ŝanĝas mesaĝon skribitan en Matrix, Matrix ne estas ĝisdatigita.
+- Ŝanĝo farita sur la forumo aperas kiel redakto: la antaŭa teksto restas en la historio de Matrix. Ŝanĝo farita sur la forumo al mesaĝo skribita en Matrix alvenas nur en persona reĝimo kun duobla publikigo.
 - Sen ligita konto, la mesaĝo aperas sub la nomo de la roboto.
 - La unua mesaĝo de temo kun respondoj ne estas forigata el Matrix.
 - En spegula reĝimo, la legado postulas aliron al la datumbazo de la forumo.

@@ -1,5 +1,5 @@
 {
- "description": "Two-way bridge between a MyBB forum and Matrix.",
+ "description": "Matrix ↔ MyBB bridge: two-way, nothing to install on the forum.",
  "skip": "Skip to content",
  "search": "Search",
  "none": "No result",

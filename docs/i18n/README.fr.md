@@ -13,6 +13,23 @@ Rien à installer sur le forum.
 
 Image prête pour `amd64` et `arm64` : `ghcr.io/anarchis12/mautrix-mybb:latest`.
 
+```mermaid
+flowchart LR
+    subgraph MyBB
+        f["Forum"]
+        t["Sujet"]
+        p["Message"]
+    end
+    subgraph Matrix
+        r["Salon"]
+        th["Fil"]
+        m["Message"]
+    end
+    f <--> r
+    t <--> th
+    p <--> m
+```
+
 ## Démarrage rapide
 
 Avant : `mkdir data` ; créez `.env` (`MYBB_DB_PASSWORD`, `MYBB_BOT_PASSWORD`, `BRIDGE_DB_PASSWORD`, `BRIDGE_SECRET_KEY` d'au moins 32 caractères). Donnez `data/registration.yaml` à votre serveur Matrix (Tuwunel : dossier `TUWUNEL_APPSERVICE_DIR` ; Synapse : `app_service_config_files`) puis redémarrez-le.
@@ -66,7 +83,7 @@ Chaque réglage est expliqué dans [config.example.yaml](../../config.example.ya
 ## Limites
 
 - Le compte du robot DOIT appartenir à un groupe inscrit dans le réglage `postmergeuignore` ; sinon la passerelle ne démarre pas.
-- Une modification faite sur le forum arrive comme une édition : l'ancien texte reste dans l'historique Matrix. Si le forum modifie un message écrit dans Matrix, Matrix n'est pas mis à jour.
+- Une modification faite sur le forum arrive comme une édition : l'ancien texte reste dans l'historique Matrix. Une modification faite sur le forum à un message écrit dans Matrix n'arrive qu'en mode personnel avec la double publication.
 - Sans compte relié, le message paraît sous le nom du robot.
 - Le premier message d'un sujet qui a des réponses n'est pas supprimé depuis Matrix.
 - En mode miroir, la lecture exige un accès à la base de données du forum.

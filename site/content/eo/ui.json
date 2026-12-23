@@ -1,5 +1,5 @@
 {
- "description": "Ponto inter MyBB-forumo kaj Matrix, ambaŭdirekte.",
+ "description": "Ponto Matrix ↔ MyBB ambaŭdirekte, sen instali ion en la forumo.",
  "skip": "Iri al la enhavo",
  "search": "Serĉi",
  "none": "Neniu rezulto",

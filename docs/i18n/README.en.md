@@ -2,7 +2,7 @@
 
 <p align="center"><img src="../../docs/assets/logo.svg" width="96" alt="mautrix-mybb"></p>
 
-Two-way bridge between a MyBB forum and a Matrix homeserver.
+Matrix ↔ MyBB bridge: two-way, between a MyBB forum and a Matrix homeserver.
 Nothing to install on the forum.
 
 ![status](../../docs/assets/status.svg) ![version](../../docs/assets/version.svg) ![license](../../docs/assets/license.svg) ![MyBB](../../docs/assets/compat.svg)
@@ -12,6 +12,23 @@ Nothing to install on the forum.
 **Documentation:** <https://anarchis12.github.io/mautrix-mybb/en/>
 
 Ready image for `amd64` and `arm64`: `ghcr.io/anarchis12/mautrix-mybb:latest`.
+
+```mermaid
+flowchart LR
+    subgraph MyBB
+        f["Forum"]
+        t["Topic"]
+        p["Post"]
+    end
+    subgraph Matrix
+        r["Room"]
+        th["Thread"]
+        m["Message"]
+    end
+    f <--> r
+    t <--> th
+    p <--> m
+```
 
 ## Quickstart
 
@@ -66,7 +83,7 @@ Every setting is explained in [config.example.yaml](../../config.example.yaml).
 ## Limitations
 
 - The robot account MUST belong to a group listed in the `postmergeuignore` setting; otherwise the bridge does not start.
-- A forum edit arrives as a Matrix edit: the previous text stays in Matrix history. If the forum changes a message written in Matrix, Matrix is not updated.
+- A forum edit arrives as a Matrix edit: the previous text stays in Matrix history. A forum change to a message written in Matrix only arrives in personal mode with double puppeting.
 - Without a linked account, the message appears under the robot's name.
 - The first message of a topic with replies is not deleted from Matrix.
 - In mirror mode, reading requires access to the forum database.

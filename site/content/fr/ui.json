@@ -1,5 +1,5 @@
 {
- "description": "Passerelle entre un forum MyBB et Matrix, dans les deux sens.",
+ "description": "Passerelle Matrix ↔ MyBB dans les deux sens, sans rien installer sur le forum.",
  "skip": "Aller au contenu",
  "search": "Rechercher",
  "none": "Aucun résultat",
