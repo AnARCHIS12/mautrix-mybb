@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- New setting `matrix.flat_replies`: replies of a topic are shown in the room itself, as replies to its first message, instead of being hidden in a thread. Off by default; messages already copied stay where they are. With it, a new topic must be asked with `!topic`, so that a forgotten "reply" publishes nothing.
+
 ## 0.5.6
 
 - Personal mode: optional double puppeting, so that what you wrote on the forum appears under your Matrix account and can be edited or deleted with your client's buttons.

@@ -201,7 +201,7 @@ func (b *Bridge) publish(ctx context.Context, pid int64, rooms map[int64]store.R
 			return err
 		}
 		if root != "" {
-			msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
+			msg.RelatesTo = under(root, b.cfg.Matrix.FlatReplies)
 		}
 	}
 	intent, err := b.ghost(ctx, post.AuthorID, post.Author)

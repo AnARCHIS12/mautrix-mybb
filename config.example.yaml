@@ -29,6 +29,9 @@ matrix:
   # Personal mode: as_token of the registration written by -generate-double-puppet, so that
   # what a person wrote on the forum appears as theirs. Leave empty to use ghosts only.
   double_puppet_token: ""
+  # Show replies in the room itself instead of a thread per topic, for clients that hide
+  # threads. Use "reply" to answer in a topic: a message on its own still opens a new one.
+  flat_replies: false
 
 database_url: "postgres://bridge:${BRIDGE_DB_PASSWORD}@bridge-db:5432/bridge"
 # At least 32 random characters. It encrypts the linked forum sessions.

@@ -74,7 +74,7 @@ Limits of this mode: MyBB has no reactions; the removal of a whole topic is not 
 
 ## Using it from Matrix
 
-Invite `@_mybb_bot:your.server` to a private chat, then `!mybb login <username> <password>`. The password is not kept; the session is, encrypted. The root Space is `#_mybb_forum:your.server`. Reply in a topic's thread; for a new topic write `!topic <title>` and the text on the next line. In personal mode, a plain message opens a topic (first line: title).
+Invite `@_mybb_bot:your.server` to a private chat, then `!mybb login <username> <password>`. The password is not kept; the session is, encrypted. The root Space is `#_mybb_forum:your.server`. Reply in a topic's thread; for a new topic write `!topic <title>` and the text on the next line. In personal mode, a plain message opens a topic (first line: title). If your client hides threads, set `matrix.flat_replies: true` to see replies in the room, and use "reply" to answer in a topic.
 
 ## Configuration
 

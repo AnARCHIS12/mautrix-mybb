@@ -74,7 +74,7 @@ Limites de ce mode : MyBB n'a pas de réactions ; la suppression d'un sujet enti
 
 ## Utilisation dans Matrix
 
-Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis `!mybb login <pseudo> <mot de passe>`. Le mot de passe n'est pas conservé ; la session l'est, chiffrée. Le Space principal est `#_mybb_forum:votre.serveur`. Répondez dans le fil d'un sujet ; pour un nouveau sujet, écrivez `!topic <titre>` et le texte à la ligne. En mode personnel, un simple message ouvre un sujet (première ligne : titre).
+Invitez `@_mybb_bot:votre.serveur` dans une conversation privée, puis `!mybb login <pseudo> <mot de passe>`. Le mot de passe n'est pas conservé ; la session l'est, chiffrée. Le Space principal est `#_mybb_forum:votre.serveur`. Répondez dans le fil d'un sujet ; pour un nouveau sujet, écrivez `!topic <titre>` et le texte à la ligne. En mode personnel, un simple message ouvre un sujet (première ligne : titre). Si votre application cache les fils, activez `matrix.flat_replies: true` pour voir les réponses dans le salon, et utilisez « répondre » pour écrire dans un sujet.
 
 ## Configuration
 

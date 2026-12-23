@@ -74,7 +74,7 @@ Límites de este modo: MyBB no tiene reacciones; no se detecta el borrado de un 
 
 ## Uso desde Matrix
 
-Invite a `@_mybb_bot:su.servidor` a una conversación privada y escriba `!mybb login <usuario> <contraseña>`. La contraseña no se guarda; la sesión sí, cifrada. El Space principal es `#_mybb_forum:su.servidor`. Responda en el hilo de un tema; para un tema nuevo escriba `!topic <título>` y el texto en la línea siguiente. En modo personal, un mensaje simple abre un tema (primera línea: título).
+Invite a `@_mybb_bot:su.servidor` a una conversación privada y escriba `!mybb login <usuario> <contraseña>`. La contraseña no se guarda; la sesión sí, cifrada. El Space principal es `#_mybb_forum:su.servidor`. Responda en el hilo de un tema; para un tema nuevo escriba `!topic <título>` y el texto en la línea siguiente. En modo personal, un mensaje simple abre un tema (primera línea: título). Si su aplicación oculta los hilos, active `matrix.flat_replies: true` para ver las respuestas en la sala, y use « responder » para escribir en un tema.
 
 ## Configuración
 

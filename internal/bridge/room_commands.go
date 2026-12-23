@@ -191,10 +191,16 @@ func (p *personal) showPoll(ctx context.Context, owner string, room id.RoomID, t
 	}
 	// The same transaction after a failure cannot show the poll twice.
 	msg := &event.MessageEventContent{MsgType: event.MsgNotice, Body: p.pollText(poll)}
-	msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
-	if _, err = p.as.BotIntent().SendMessageEvent(ctx, room, event.EventMessage, msg,
-		mautrix.ReqSendEvent{TransactionID: key}); err != nil && !errors.Is(err, mautrix.MTooLarge) {
+	msg.RelatesTo = under(root, p.cfg.Matrix.FlatReplies)
+	sent, err := p.as.BotIntent().SendMessageEvent(ctx, room, event.EventMessage, msg,
+		mautrix.ReqSendEvent{TransactionID: key})
+	if err != nil && !errors.Is(err, mautrix.MTooLarge) {
 		return fmt.Errorf("poll: %w", err)
+	}
+	if err == nil {
+		if err = p.db.SetValue(ctx, pollKey(owner, sent.EventID), strconv.FormatInt(tid, 10)); err != nil {
+			return err
+		}
 	}
 	return p.db.SetValue(ctx, key, "shown")
 }
@@ -212,7 +218,7 @@ func (p *personal) vote(ctx context.Context, s *forum.Session, q queued, fid int
 	if parent == "" {
 		parent = q.Message.RelatesTo.GetReplyTo()
 	}
-	post, err := p.db.MyPostByEvent(ctx, q.Sender.String(), parent.String())
+	post, err := p.answered(ctx, q.Sender.String(), parent)
 	if err != nil {
 		return err
 	}

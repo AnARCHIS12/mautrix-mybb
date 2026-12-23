@@ -84,7 +84,7 @@ func (p *personal) sendFile(ctx context.Context, owner string, self int64, room 
 		return "", err
 	}
 	if root != "" {
-		msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
+		msg.RelatesTo = under(root, p.cfg.Matrix.FlatReplies)
 	}
 	gone, err := p.db.Value(ctx, generation(room, post.ID))
 	if err != nil {

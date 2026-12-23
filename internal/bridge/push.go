@@ -192,7 +192,9 @@ func (b *Bridge) notice(ctx context.Context, room id.RoomID, about id.EventID, t
 		msg.RelatesTo = &event.RelatesTo{InReplyTo: &event.InReplyTo{EventID: about}}
 		if post, err := b.db.PostByEvent(ctx, about.String()); err == nil && post != nil {
 			if root, err := b.db.ThreadRoot(ctx, post.ThreadID); err == nil && root != nil {
-				msg.RelatesTo.SetThread(id.EventID(root.EventID), about)
+				if !b.cfg.Matrix.FlatReplies {
+					msg.RelatesTo.SetThread(id.EventID(root.EventID), about)
+				}
 			}
 		}
 	}

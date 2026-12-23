@@ -74,7 +74,7 @@ Limoj de ĉi tiu reĝimo: reagoj ne ekzistas en MyBB; la forigo de tuta temo ne 
 
 ## Uzado en Matrix
 
-Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio. En persona reĝimo, simpla mesaĝo malfermas temon (unua linio: titolo).
+Invitu `@_mybb_bot:via.servilo` en privatan konversacion, poste `!mybb login <uzantnomo> <pasvorto>`. La pasvorto ne estas konservata; la seanco estas konservata ĉifrita. La ĉefa Space estas `#_mybb_forum:via.servilo`. Respondu en la fadeno de temo; por nova temo, skribu `!topic <titolo>` kaj la tekston sur la sekva linio. En persona reĝimo, simpla mesaĝo malfermas temon (unua linio: titolo). Se via aplikaĵo kaŝas la fadenojn, agordu `matrix.flat_replies: true` por vidi la respondojn en la ĉambro, kaj uzu « respondi » por skribi en temo.
 
 ## Agordo
 

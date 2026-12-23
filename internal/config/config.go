@@ -41,6 +41,8 @@ type Config struct {
 		// DoublePuppet is the token of a second registration covering people's own accounts,
 		// so that what they wrote on the forum appears as theirs (personal mode).
 		DoublePuppet string `yaml:"double_puppet_token"`
+		// FlatReplies shows the replies of a topic in the room itself instead of a thread.
+		FlatReplies bool `yaml:"flat_replies"`
 	} `yaml:"matrix"`
 	Database  string `yaml:"database_url"`
 	SecretKey string `yaml:"secret_key"`

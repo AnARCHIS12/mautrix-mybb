@@ -641,7 +641,7 @@ func (p *personal) show(ctx context.Context, owner string, self, fid int64, room
 	}
 	msg := webContent(post, title)
 	if root != "" {
-		msg.RelatesTo = (&event.RelatesTo{}).SetThread(root, root)
+		msg.RelatesTo = under(root, p.cfg.Matrix.FlatReplies)
 	}
 	// A message cut to fit must not be editable: the edit would cut the forum post too.
 	whole := msg.Body == post.Text || msg.Body == title+"\n\n"+post.Text
@@ -893,6 +893,10 @@ func (p *personal) write(ctx context.Context, s *forum.Session, q queued, fid in
 		parent = q.Message.RelatesTo.GetReplyTo()
 	}
 	if parent == "" {
+		if unasked(body, p.cfg.Matrix.FlatReplies) {
+			p.notice(ctx, q.Room, q.ID, p.tr.T("flat_topic"))
+			return nil
+		}
 		return p.open(ctx, s, q, fid, body, files)
 	}
 	if bang(body) {
@@ -900,7 +904,7 @@ func (p *personal) write(ctx context.Context, s *forum.Session, q queued, fid in
 		return nil
 	}
 	// 5: a reply to anything that is not a post is said not to be published.
-	post, err := p.postByEvent(ctx, owner, parent)
+	post, err := p.answered(ctx, owner, parent)
 	if err != nil {
 		return err
 	}
